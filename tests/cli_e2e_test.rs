@@ -286,3 +286,154 @@ fn cli_reports_io_errors_with_exit_two() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("failed to write report"));
 }
+
+#[test]
+fn cli_root_help_and_usage_errors() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+
+    for args in [vec![], vec!["--help"], vec!["-h"]] {
+        let out = Command::new(bin).args(&args).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "args={args:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Usage: sepcheck41 <command> [options]"),
+            "args={args:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let unknown = Command::new(bin).args(["bogus"]).output().unwrap();
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown command 'bogus'"));
+
+    let bare_wasm = Command::new(bin).args(["wasm"]).output().unwrap();
+    assert_eq!(bare_wasm.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bare_wasm.stderr).contains("requires <file.wasm>"));
+}
+
+#[test]
+fn cli_subcommand_help_flags_exit_zero() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+
+    for subcommand in ["verify", "sac", "auth", "compare", "parity", "wasm"] {
+        for flag in ["--help", "-h"] {
+            let out = Command::new(bin).args([subcommand, flag]).output().unwrap();
+            assert_eq!(out.status.code(), Some(0), "{subcommand} {flag}");
+            assert!(out.stdout.is_empty(), "{subcommand} {flag}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains(&format!("Usage: sepcheck41 {subcommand}")),
+                "{subcommand} {flag} stderr={stderr}"
+            );
+        }
+    }
+
+    let invalid = Command::new(bin)
+        .args(["sac", "--not-a-flag"])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(2));
+}
+
+#[test]
+fn cli_markdown_and_sarif_formats_for_auth_compare_verify() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+
+    let auth_md = Command::new(bin)
+        .args(["auth", "--format", "markdown"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        auth_md.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&auth_md.stderr)
+    );
+    let auth_md_text = String::from_utf8(auth_md.stdout).unwrap();
+    assert!(auth_md_text.contains("# SEP-41 Host Conformance Report:"));
+    assert!(auth_md_text.contains("**Status:** PASS"));
+
+    let auth_sarif = Command::new(bin)
+        .args(["auth", "--format", "sarif"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        auth_sarif.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&auth_sarif.stderr)
+    );
+    let auth_sarif_json: serde_json::Value = serde_json::from_slice(&auth_sarif.stdout).unwrap();
+    assert_eq!(auth_sarif_json["version"], "2.1.0");
+    assert_eq!(
+        auth_sarif_json["runs"][0]["tool"]["driver"]["name"],
+        "sepcheck41"
+    );
+    assert!(!auth_sarif_json["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let compare_md = Command::new(bin)
+        .args(["compare", "--format", "markdown"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        compare_md.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&compare_md.stderr)
+    );
+    let compare_md_text = String::from_utf8(compare_md.stdout).unwrap();
+    assert!(compare_md_text.contains("# SEP-41 Host Conformance Report: ReferenceSep41Token"));
+    assert!(compare_md_text.contains("# SEP-41 Host Conformance Report: DefectiveSep41Token"));
+    assert!(compare_md_text.contains("**Status:** PASS"));
+    assert!(compare_md_text.contains("**Status:** FAIL"));
+
+    let verify_md = Command::new(bin)
+        .args(["verify", "--format", "markdown"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        verify_md.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&verify_md.stderr)
+    );
+    let verify_md_text = String::from_utf8(verify_md.stdout).unwrap();
+    assert!(verify_md_text.contains("# sepcheck41 Flagship Verification Report"));
+    assert!(verify_md_text.contains("**Overall Passed:** true"));
+}
+
+#[test]
+fn cli_quiet_with_out_writes_file_and_suppresses_stdout() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+    let dir = tempfile::tempdir().unwrap();
+    let out_file = dir.path().join("sac_quiet.json");
+
+    let quiet = Command::new(bin)
+        .args([
+            "sac",
+            "--format",
+            "json",
+            "--out",
+            out_file.to_str().unwrap(),
+            "--quiet",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        quiet.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&quiet.stderr)
+    );
+    assert!(quiet.stdout.is_empty());
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&out_file).unwrap()).unwrap();
+    assert_eq!(saved["target_name"], "StellarAssetContract-v2");
+
+    let bare_quiet = Command::new(bin).args(["sac", "--quiet"]).output().unwrap();
+    assert_eq!(bare_quiet.status.code(), Some(2));
+    assert!(bare_quiet.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bare_quiet.stderr).contains("--quiet requires --out <file>"));
+}

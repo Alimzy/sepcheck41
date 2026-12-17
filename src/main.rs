@@ -17,11 +17,13 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+#[derive(Debug)]
 struct CliOpts<'a> {
     format: &'a str,
     out_path: Option<&'a str>,
     defective: bool,
     wasm_path: Option<&'a str>,
+    quiet: bool,
 }
 
 fn print_usage() {
@@ -29,23 +31,66 @@ fn print_usage() {
         "Usage: sepcheck41 <command> [options]
 
 Commands:
-  verify [--wasm <file.wasm>] [--format json|markdown] [--out <file>]
+  verify [--wasm <file.wasm>] [--format json|markdown] [--out <file>] [--quiet|-q]
       Run the complete flagship verification experiment (controls, isolated defects,
       genuine authorization enforcement, SAC parity assertions, and optional external WASM)
-  sac [--format json|markdown|sarif] [--out <file>]
+  sac [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Run 16-check live SEP-41 behavioral conformance suite against a real SAC v2
-  auth [--format json|markdown|sarif] [--out <file>]
+  auth [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Run genuine authorization-enforcement suite (no mock_all_auths) against SAC v2,
       ReferenceSep41Token, and negative-control MissingAuthToken
-  compare [--format json|markdown|sarif] [--out <file>]
+  compare [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Compare conforming ReferenceSep41Token vs isolated-defect DefectiveSep41Token
-  parity [--defective] [--format json|markdown] [--out <file>]
+  parity [--defective] [--format json|markdown] [--out <file>] [--quiet|-q]
       Run dual-execution SAC v2 vs custom SEP-41 parity matrix and assert expected outcomes
-  wasm <file.wasm> [--format json|markdown] [--out <file>]
+  wasm <file.wasm> [--format json|markdown] [--out <file>] [--quiet|-q]
       Inspect an external .wasm binary for SEP-41 contractspecv0 signatures, exports,
       Soroban host registration, and 5 live read-only probes
+
+Use --quiet (-q) with --out <file> to write the report to the file and suppress stdout.
+Use <command> --help to see command-specific usage.
 "
     );
+}
+
+fn print_subcommand_usage(command: &str) {
+    let usage = match command {
+        "verify" => "Usage: sepcheck41 verify [--wasm <file.wasm>] [--format json|markdown] [--out <file>] [--quiet|-q]
+
+Run the complete flagship verification experiment (controls, isolated defects,
+genuine authorization enforcement, SAC parity assertions, and optional external WASM).
+
+Exit codes: 0 = verification passed, 1 = verification failed or incomplete, 2 = invalid arguments or I/O error.",
+        "sac" => "Usage: sepcheck41 sac [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
+
+Run the 16-check live SEP-41 behavioral conformance suite against a real SAC v2.
+
+Exit codes: 0 = all checks passed, 1 = conformance failure, 2 = invalid arguments or I/O error.",
+        "auth" => "Usage: sepcheck41 auth [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
+
+Run the genuine authorization-enforcement suite against SAC v2, ReferenceSep41Token,
+and the negative-control MissingAuthToken.
+
+Exit codes: 0 = authorization enforcement verified, 1 = verification failed, 2 = invalid arguments or I/O error.",
+        "compare" => "Usage: sepcheck41 compare [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
+
+Compare conforming ReferenceSep41Token with isolated-defect DefectiveSep41Token.
+
+Exit codes: 0 = expected divergence proven, 1 = unexpected result, 2 = invalid arguments or I/O error.",
+        "parity" => "Usage: sepcheck41 parity [--defective] [--format json|markdown] [--out <file>] [--quiet|-q]
+
+Run the dual-execution SAC v2 vs custom SEP-41 parity matrix and assert expected outcomes.
+
+Exit codes: 0 = all assertions passed, 1 = unexpected divergence, 2 = invalid arguments or I/O error.",
+        "wasm" => "Usage: sepcheck41 wasm <file.wasm> [--format json|markdown] [--out <file>] [--quiet|-q]
+
+Inspect an external .wasm binary for SEP-41 contractspecv0 signatures, exports,
+Soroban host registration, and live read-only probes.
+
+Exit codes: 0 = interface valid, 1 = inspection did not pass, 2 = invalid arguments or I/O error.",
+        _ => return,
+    };
+    eprintln!("{usage}");
 }
 
 fn parse_opts(
@@ -58,6 +103,7 @@ fn parse_opts(
     let mut out_path = None;
     let mut defective = false;
     let mut wasm_path = None;
+    let mut quiet = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -86,6 +132,10 @@ fn parse_opts(
                 wasm_path = Some(args[i + 1].as_str());
                 i += 2;
             }
+            "--quiet" | "-q" => {
+                quiet = true;
+                i += 1;
+            }
             other => return Err(format!("unexpected option: {other}")),
         }
     }
@@ -93,26 +143,34 @@ fn parse_opts(
     if !valid {
         return Err(format!("unsupported format '{format}'"));
     }
+    if quiet && out_path.is_none() {
+        return Err("--quiet requires --out <file>".to_string());
+    }
     Ok(CliOpts {
         format,
         out_path,
         defective,
         wasm_path,
+        quiet,
     })
 }
 
 fn emit_output(
     rendered: Result<String, serde_json::Error>,
     out_path: Option<&str>,
+    quiet: bool,
 ) -> Result<(), String> {
     let content = rendered.map_err(|e| format!("failed to serialize report: {e}"))?;
     if let Some(p) = out_path {
         fs::write(p, format!("{content}\n"))
             .map_err(|e| format!("failed to write report to {p}: {e}"))?;
     }
-    use std::io::Write;
-    writeln!(std::io::stdout().lock(), "{content}")
-        .map_err(|e| format!("failed to write report to stdout: {e}"))
+    if !quiet {
+        use std::io::Write;
+        writeln!(std::io::stdout().lock(), "{content}")
+            .map_err(|e| format!("failed to write report to stdout: {e}"))?;
+    }
+    Ok(())
 }
 
 const AUTH_REQUIREMENTS: &[&str] = &[
@@ -413,7 +471,7 @@ fn run_flagship_verify(opts: &CliOpts<'_>) -> ExitCode {
         serde_json::to_string_pretty(&payload)
     };
 
-    if let Err(e) = emit_output(rendered, opts.out_path) {
+    if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
@@ -432,7 +490,17 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    match args[0].as_str() {
+    let command = args[0].as_str();
+    if matches!(
+        command,
+        "verify" | "sac" | "auth" | "compare" | "parity" | "wasm"
+    ) && args[1..].iter().any(|a| a == "--help" || a == "-h")
+    {
+        print_subcommand_usage(command);
+        return ExitCode::SUCCESS;
+    }
+
+    match command {
         "verify" => {
             let opts = match parse_opts(&args[1..], false, false, true) {
                 Ok(o) => o,
@@ -457,7 +525,7 @@ fn main() -> ExitCode {
                 "sarif" => report.to_sarif(),
                 _ => report.to_json(),
             };
-            if let Err(e) = emit_output(rendered, opts.out_path) {
+            if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
@@ -496,7 +564,7 @@ fn main() -> ExitCode {
                     "auth_enforcement_proven": passed
                 })),
             };
-            if let Err(e) = emit_output(rendered, opts.out_path) {
+            if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
@@ -532,7 +600,7 @@ fn main() -> ExitCode {
                     serde_json::to_string_pretty(&combined)
                 }
             };
-            if let Err(e) = emit_output(rendered, opts.out_path) {
+            if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
@@ -560,7 +628,7 @@ fn main() -> ExitCode {
             } else {
                 serde_json::to_string_pretty(&matrix)
             };
-            if let Err(e) = emit_output(rendered, opts.out_path) {
+            if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
                 return ExitCode::from(2);
             }
@@ -590,7 +658,7 @@ fn main() -> ExitCode {
                     } else {
                         serde_json::to_string_pretty(&report)
                     };
-                    if let Err(e) = emit_output(rendered, opts.out_path) {
+                    if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                         eprintln!("error: {e}");
                         return ExitCode::from(2);
                     }
@@ -634,5 +702,61 @@ mod mutant_tests {
         let mut malformed = fail("a");
         malformed.passed = true;
         assert!(!check(vec![malformed, pass("b")]));
+    }
+}
+
+#[cfg(test)]
+mod cli_opt_tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn parse_opts_uses_defaults() {
+        let opts = parse_opts(&[], true, true, true).unwrap();
+        assert_eq!(opts.format, "json");
+        assert_eq!(opts.out_path, None);
+        assert!(!opts.defective);
+        assert_eq!(opts.wasm_path, None);
+        assert!(!opts.quiet);
+    }
+
+    #[test]
+    fn parse_opts_rejects_missing_option_values() {
+        let format_err = parse_opts(&args(&["--format"]), true, true, true).unwrap_err();
+        assert_eq!(format_err, "--format requires a value");
+        let out_err = parse_opts(&args(&["--out"]), true, true, true).unwrap_err();
+        assert_eq!(out_err, "--out requires a file path");
+        let wasm_err = parse_opts(&args(&["--wasm"]), true, true, true).unwrap_err();
+        assert_eq!(wasm_err, "--wasm requires a file path");
+    }
+
+    #[test]
+    fn parse_opts_rejects_disallowed_options() {
+        let sarif_err = parse_opts(&args(&["--format", "sarif"]), false, true, true).unwrap_err();
+        assert_eq!(sarif_err, "unsupported format 'sarif'");
+        let defective_err = parse_opts(&args(&["--defective"]), true, false, true).unwrap_err();
+        assert_eq!(defective_err, "unexpected option: --defective");
+        let wasm_err = parse_opts(&args(&["--wasm", "token.wasm"]), true, true, false).unwrap_err();
+        assert_eq!(wasm_err, "unexpected option: --wasm");
+        let unknown_err = parse_opts(&args(&["--bogus"]), true, true, true).unwrap_err();
+        assert_eq!(unknown_err, "unexpected option: --bogus");
+    }
+
+    #[test]
+    fn parse_opts_accepts_quiet_with_out_and_rejects_it_without_out() {
+        let quiet_args = args(&["--out", "report.json", "--quiet"]);
+        let opts = parse_opts(&quiet_args, true, true, true).unwrap();
+        assert_eq!(opts.out_path, Some("report.json"));
+        assert!(opts.quiet);
+
+        let short_args = args(&["--out", "report.json", "-q"]);
+        let short = parse_opts(&short_args, true, true, true).unwrap();
+        assert!(short.quiet);
+
+        let err = parse_opts(&args(&["--quiet"]), true, true, true).unwrap_err();
+        assert_eq!(err, "--quiet requires --out <file>");
     }
 }

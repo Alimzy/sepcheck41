@@ -4,6 +4,17 @@
 
 ---
 
+## Common options
+
+- `--format json|markdown|sarif` selects the report format. `sarif` is supported by `sac`, `auth`, and `compare` only.
+- `--out <file>` writes the rendered report to a file. By default the report also prints to stdout.
+- `--quiet` / `-q` suppresses stdout when a report is written with `--out <file>`. `--quiet` requires `--out`; using it without `--out` prints an error to stderr and exits `2`.
+- `<command> --help` or `<command> -h` prints command-specific usage to stderr and exits `0`.
+
+```bash
+cargo run --locked -- sac --format json --out sac-report.json --quiet
+```
+
 ## Commands
 
 ### 1. `sepcheck41 verify` — Flagship Verification Experiment
