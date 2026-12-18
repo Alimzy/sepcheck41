@@ -175,6 +175,10 @@ impl SacParityMatrix {
         !self.entries.is_empty() && self.unexpected_failures().is_empty()
     }
 
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
     pub fn to_markdown(&self) -> String {
         let verdict = if self.all_assertions_passed() {
             "PASS"
