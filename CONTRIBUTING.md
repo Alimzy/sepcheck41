@@ -4,6 +4,8 @@ Install Rust through rustup. The checkout selects Rust 1.95.0, rustfmt, Clippy a
 
 For each repository script's scope, prerequisites, arguments, and exit behavior, see the [script reference](docs/SCRIPTS.md).
 
+Please also follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ```bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
