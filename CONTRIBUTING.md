@@ -2,6 +2,8 @@
 
 Install Rust through rustup. The checkout selects Rust 1.95.0, rustfmt, Clippy and `wasm32v1-none`. Full verification also uses Bash, Python 3.9+ and Stellar CLI 28.1.0. [Toolchain and setup](docs/REPRODUCIBILITY.md)
 
+For each repository script's scope, prerequisites, arguments, and exit behavior, see the [script reference](docs/SCRIPTS.md).
+
 ```bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
