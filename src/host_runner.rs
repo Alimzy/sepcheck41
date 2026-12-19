@@ -134,6 +134,28 @@ impl HostConformanceReport {
             .collect()
     }
 
+    pub fn passed_count(&self) -> usize {
+        self.checks
+            .iter()
+            .filter(|check| check.status == CheckStatus::Pass && check.passed)
+            .count()
+    }
+
+    pub fn failed_count(&self) -> usize {
+        self.checks.len().saturating_sub(self.passed_count())
+    }
+
+    pub fn summary_line(&self) -> String {
+        format!(
+            "{} [{}] {:?}: {}/{} passed",
+            self.target_name,
+            self.suite_kind,
+            self.verdict,
+            self.passed_count(),
+            self.checks.len()
+        )
+    }
+
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
@@ -1650,5 +1672,37 @@ mod tests {
         report.checks = vec![HostCheckOutcome::pass("pass", "test", "ok")];
         report.verdict = OverallVerdict::BehaviorFail;
         assert!(!report.all_passed());
+    }
+
+    #[test]
+    fn report_count_and_summary_helpers_cover_empty_mixed_and_passing() {
+        let empty = HostConformanceReport::from_checks("empty", "test", vec![], 0);
+        assert_eq!(empty.passed_count(), 0);
+        assert_eq!(empty.failed_count(), 0);
+        assert!(empty.summary_line().contains("0/0 passed"));
+
+        let mixed = HostConformanceReport::from_checks(
+            "mixed",
+            "behavior",
+            vec![
+                HostCheckOutcome::pass("pass", "test", "ok"),
+                HostCheckOutcome::fail("fail", "test", "bad"),
+            ],
+            0,
+        );
+        assert_eq!(mixed.passed_count(), 1);
+        assert_eq!(mixed.failed_count(), 1);
+        assert!(mixed.summary_line().contains("mixed [behavior]"));
+        assert!(mixed.summary_line().contains("1/2 passed"));
+
+        let passing = HostConformanceReport::from_checks(
+            "all",
+            "auth",
+            vec![HostCheckOutcome::pass("a", "test", "ok"), HostCheckOutcome::pass("b", "test", "ok")],
+            0,
+        );
+        assert_eq!(passing.passed_count(), 2);
+        assert_eq!(passing.failed_count(), 0);
+        assert!(passing.summary_line().contains("2/2 passed"));
     }
 }
