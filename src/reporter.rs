@@ -55,3 +55,33 @@ impl TokenScorecard {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TokenScorecard;
+
+    #[test]
+    fn zero_total_rate_is_zero_and_csv_is_zero_percent() {
+        let scorecard = TokenScorecard::new("EMPTY", 0, 0, 0);
+        assert_eq!(scorecard.conformance_rate_pct, 0.0);
+        assert!(scorecard.to_csv().ends_with("EMPTY,0,0,0,0.00\n"));
+    }
+
+    #[test]
+    fn fractional_failure_rate_is_formatted_and_badge_is_failing() {
+        let scorecard = TokenScorecard::new("PARTIAL", 3, 1, 2);
+        assert_eq!(format!("{:.2}", scorecard.conformance_rate_pct), "33.33");
+        assert!(scorecard.to_csv().contains("PARTIAL,3,1,2,33.33"));
+        let badge = scorecard.to_badge_markdown();
+        assert!(badge.contains("SEP--41-failing-red"));
+    }
+
+    #[test]
+    fn perfect_rate_is_formatted_and_badge_is_passing() {
+        let scorecard = TokenScorecard::new("FULL", 3, 3, 0);
+        assert_eq!(format!("{:.2}", scorecard.conformance_rate_pct), "100.00");
+        assert!(scorecard.to_csv().contains("FULL,3,3,0,100.00"));
+        let badge = scorecard.to_badge_markdown();
+        assert!(badge.contains("SEP--41-passing-brightgreen"));
+    }
+}

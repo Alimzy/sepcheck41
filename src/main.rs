@@ -49,6 +49,7 @@ Commands:
 
 Use --quiet (-q) with --out <file> to write the report to the file and suppress stdout.
 Use <command> --help to see command-specific usage.
+Use --version or -V to print the version.
 "
     );
 }
@@ -526,6 +527,10 @@ fn main() -> ExitCode {
         print_usage();
         return ExitCode::SUCCESS;
     }
+    if args[0] == "--version" || args[0] == "-V" {
+        println!("sepcheck41 {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
 
     let command = args[0].as_str();
     if matches!(
@@ -663,7 +668,7 @@ fn main() -> ExitCode {
             let rendered = if opts.format == "markdown" {
                 Ok(matrix.to_markdown())
             } else {
-                serde_json::to_string_pretty(&matrix)
+                matrix.to_json()
             };
             if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
@@ -693,7 +698,7 @@ fn main() -> ExitCode {
                     let rendered = if opts.format == "markdown" {
                         Ok(report.to_markdown())
                     } else {
-                        serde_json::to_string_pretty(&report)
+                        report.to_json()
                     };
                     if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                         eprintln!("error: {e}");

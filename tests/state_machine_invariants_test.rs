@@ -360,3 +360,117 @@ fn zero_amount_and_expiry_overwrites_hold_on_reference_sep41_token() {
     ReferenceSep41TokenClient::new(&env, &token_id).mint(&accounts[0], &1_000);
     run_zero_amount_and_expiry_overwrite_checks(&env, &token_id, &accounts, 1_000);
 }
+
+#[derive(Clone, Copy)]
+enum I128MaxTokenKind {
+    Sac,
+    Reference,
+}
+
+fn run_i128_max_boundary_checks(
+    env: &Env,
+    token_id: &Address,
+    accounts: &[Address; 3],
+    kind: I128MaxTokenKind,
+) {
+    let client = TokenClient::new(env, token_id);
+    let owner = &accounts[0];
+    let recipient = &accounts[1];
+    let spender = &accounts[2];
+    let max = i128::MAX;
+    let mint_max = |to: &Address| match kind {
+        I128MaxTokenKind::Sac => {
+            StellarAssetClient::new(env, token_id).mint(to, &max);
+        }
+        I128MaxTokenKind::Reference => {
+            ReferenceSep41TokenClient::new(env, token_id).mint(to, &max);
+        }
+    };
+
+    client.transfer(owner, recipient, &max);
+    assert_eq!(client.balance(owner), 0);
+    assert_eq!(client.balance(recipient), max);
+
+    client.burn(recipient, &max);
+    assert_eq!(client.balance(recipient), 0);
+
+    mint_max(owner);
+    assert_eq!(client.balance(owner), max);
+    let exp = env.ledger().sequence() + 25;
+    client.approve(owner, spender, &max, &exp);
+    client.transfer_from(spender, owner, recipient, &max);
+    assert_eq!(client.allowance(owner, spender), 0);
+    assert_eq!(client.balance(owner), 0);
+    assert_eq!(client.balance(recipient), max);
+
+    client.burn(recipient, &max);
+    assert_eq!(client.balance(recipient), 0);
+
+    mint_max(owner);
+    assert_eq!(client.balance(owner), max);
+    let half = max / 2;
+    client.approve(owner, spender, &max, &exp);
+    client.transfer_from(spender, owner, recipient, &half);
+    let remaining = client.allowance(owner, spender);
+    assert_eq!(remaining, max - half);
+
+    let before = [
+        client.balance(owner),
+        client.balance(recipient),
+        client.balance(spender),
+    ];
+    assert!(!matches!(
+        client.try_transfer_from(spender, owner, recipient, &(remaining + 1)),
+        Ok(Ok(()))
+    ));
+    assert!(!matches!(
+        client.try_transfer(owner, recipient, &(before[0] + 1)),
+        Ok(Ok(()))
+    ));
+
+    assert_eq!(client.balance(owner), before[0]);
+    assert_eq!(client.balance(recipient), before[1]);
+    assert_eq!(client.balance(spender), before[2]);
+    assert_eq!(client.allowance(owner, spender), remaining);
+    assert_eq!(
+        client.balance(owner) + client.balance(recipient) + client.balance(spender),
+        max
+    );
+}
+
+#[test]
+fn i128_max_boundaries_hold_on_real_sac_v2() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.sequence_number = 2_000);
+    let issuer = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(issuer);
+    let token_id = sac.address();
+    let accounts = [
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    ];
+    StellarAssetClient::new(&env, &token_id).mint(&accounts[0], &i128::MAX);
+    run_i128_max_boundary_checks(&env, &token_id, &accounts, I128MaxTokenKind::Sac);
+}
+
+#[test]
+fn i128_max_boundaries_hold_on_reference_sep41_token() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.sequence_number = 2_000);
+    let token_id = env.register(ReferenceSep41Token, ());
+    let accounts = [
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    ];
+    ReferenceSep41TokenClient::new(&env, &token_id).mint(&accounts[0], &i128::MAX);
+    run_i128_max_boundary_checks(
+        &env,
+        &token_id,
+        &accounts,
+        I128MaxTokenKind::Reference,
+    );
+}

@@ -175,6 +175,10 @@ impl SacParityMatrix {
         !self.entries.is_empty() && self.unexpected_failures().is_empty()
     }
 
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
     pub fn to_markdown(&self) -> String {
         let verdict = if self.all_assertions_passed() {
             "PASS"
@@ -535,6 +539,83 @@ fn expiry_outcomes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_matrix_fails_with_zero_divergences() {
+        let matrix = SacParityMatrix {
+            custom_target: "ReferenceSep41Token".to_string(),
+            entries: vec![],
+        };
+        assert!(!matrix.all_assertions_passed());
+        assert_eq!(matrix.divergence_count(), 0);
+        assert!(matrix.unexpected_failures().is_empty());
+        assert!(matrix.to_markdown().contains("**Verdict:** FAIL"));
+    }
+
+    #[test]
+    fn matrix_reports_matches_and_expected_divergences() {
+        let entries = vec![
+            SacParityEntry::evaluate(
+                "match",
+                ParityExecutionOutcome::Succeeded,
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "both succeed",
+            ),
+            SacParityEntry::evaluate(
+                "expected",
+                ParityExecutionOutcome::Rejected("sac".to_string()),
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::ExpectedSacRejectsCustomSucceeds,
+                "documented divergence",
+            ),
+        ];
+        let matrix = SacParityMatrix {
+            custom_target: "ReferenceSep41Token".to_string(),
+            entries,
+        };
+        assert!(matrix.all_assertions_passed());
+        assert_eq!(matrix.divergence_count(), 1);
+        let markdown = matrix.to_markdown();
+        assert!(markdown.contains("**Verdict:** PASS"));
+        assert!(markdown.contains("match"));
+        assert!(markdown.contains("expected"));
+    }
+
+    #[test]
+    fn unexpected_incomplete_and_execution_entries_fail() {
+        let entries = vec![
+            SacParityEntry::evaluate(
+                "unexpected",
+                ParityExecutionOutcome::Succeeded,
+                ParityExecutionOutcome::Rejected("custom".to_string()),
+                ParityExpectation::MustMatchBothSucceed,
+                "unexpected",
+            ),
+            SacParityEntry::evaluate(
+                "incomplete",
+                ParityExecutionOutcome::Missing,
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "missing",
+            ),
+            SacParityEntry::evaluate(
+                "execution-error",
+                ParityExecutionOutcome::ExecutionError("failed".to_string()),
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "error",
+            ),
+        ];
+        let matrix = SacParityMatrix {
+            custom_target: "ReferenceSep41Token".to_string(),
+            entries,
+        };
+        assert!(!matrix.all_assertions_passed());
+        assert_eq!(matrix.unexpected_failures().len(), 3);
+        assert!(matrix.to_markdown().contains("**Verdict:** FAIL"));
+    }
+
     #[test]
     fn rejected_approvals_cannot_prove_expiration_even_if_both_spends_fail() {
         let env = Env::default();
