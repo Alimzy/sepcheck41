@@ -822,4 +822,19 @@ mod cli_opt_tests {
         assert!(parse_opts(&args(&["--out", "--format"]), true, true, true).is_err());
         assert!(parse_opts(&args(&["--wasm", "-token.wasm"]), true, true, true).is_err());
     }
+
+    #[test]
+    fn parse_opts_accepts_single_valid_option_occurrences() {
+        let opts = parse_opts(
+            &args(&["--format", "markdown", "--out", "report.json", "--wasm", "token.wasm", "--defective"]),
+            true,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(opts.format, "markdown");
+        assert_eq!(opts.out_path, Some("report.json"));
+        assert_eq!(opts.wasm_path, Some("token.wasm"));
+        assert!(opts.defective);
+    }
 }
