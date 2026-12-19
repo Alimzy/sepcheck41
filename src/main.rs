@@ -104,6 +104,10 @@ fn parse_opts(
     let mut defective = false;
     let mut wasm_path = None;
     let mut quiet = false;
+    let mut format_seen = false;
+    let mut out_seen = false;
+    let mut wasm_seen = false;
+    let mut defective_seen = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -111,17 +115,37 @@ fn parse_opts(
                 if i + 1 >= args.len() {
                     return Err("--format requires a value".to_string());
                 }
-                format = args[i + 1].as_str();
+                if format_seen {
+                    return Err("duplicate option: --format".to_string());
+                }
+                let value = args[i + 1].as_str();
+                if value.trim().is_empty() || value.starts_with('-') {
+                    return Err("--format requires a non-empty value not starting with '-'".to_string());
+                }
+                format_seen = true;
+                format = value;
                 i += 2;
             }
             "--out" => {
                 if i + 1 >= args.len() {
                     return Err("--out requires a file path".to_string());
                 }
-                out_path = Some(args[i + 1].as_str());
+                if out_seen {
+                    return Err("duplicate option: --out".to_string());
+                }
+                let value = args[i + 1].as_str();
+                if value.trim().is_empty() || value.starts_with('-') {
+                    return Err("--out requires a non-empty file path not starting with '-'".to_string());
+                }
+                out_seen = true;
+                out_path = Some(value);
                 i += 2;
             }
             "--defective" if allow_defective => {
+                if defective_seen {
+                    return Err("duplicate option: --defective".to_string());
+                }
+                defective_seen = true;
                 defective = true;
                 i += 1;
             }
@@ -129,7 +153,15 @@ fn parse_opts(
                 if i + 1 >= args.len() {
                     return Err("--wasm requires a file path".to_string());
                 }
-                wasm_path = Some(args[i + 1].as_str());
+                if wasm_seen {
+                    return Err("duplicate option: --wasm".to_string());
+                }
+                let value = args[i + 1].as_str();
+                if value.trim().is_empty() || value.starts_with('-') {
+                    return Err("--wasm requires a non-empty file path not starting with '-'".to_string());
+                }
+                wasm_seen = true;
+                wasm_path = Some(value);
                 i += 2;
             }
             "--quiet" | "-q" => {
@@ -162,6 +194,11 @@ fn emit_output(
 ) -> Result<(), String> {
     let content = rendered.map_err(|e| format!("failed to serialize report: {e}"))?;
     if let Some(p) = out_path {
+        let path = Path::new(p);
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create parent directory for {p}: {e}"))?;
+        }
         fs::write(p, format!("{content}\n"))
             .map_err(|e| format!("failed to write report to {p}: {e}"))?;
     }
@@ -758,5 +795,31 @@ mod cli_opt_tests {
 
         let err = parse_opts(&args(&["--quiet"]), true, true, true).unwrap_err();
         assert_eq!(err, "--quiet requires --out <file>");
+    }
+
+    #[test]
+    fn parse_opts_rejects_duplicates_and_invalid_values() {
+        assert_eq!(
+            parse_opts(&args(&["--format", "json", "--format", "markdown"]), true, true, true)
+                .unwrap_err(),
+            "duplicate option: --format"
+        );
+        assert_eq!(
+            parse_opts(&args(&["--out", "a.json", "--out", "b.json"]), true, true, true)
+                .unwrap_err(),
+            "duplicate option: --out"
+        );
+        assert_eq!(
+            parse_opts(&args(&["--wasm", "a.wasm", "--wasm", "b.wasm"]), true, true, true)
+                .unwrap_err(),
+            "duplicate option: --wasm"
+        );
+        assert_eq!(
+            parse_opts(&args(&["--defective", "--defective"]), true, true, true).unwrap_err(),
+            "duplicate option: --defective"
+        );
+        assert!(parse_opts(&args(&["--format", ""]), true, true, true).is_err());
+        assert!(parse_opts(&args(&["--out", "--format"]), true, true, true).is_err());
+        assert!(parse_opts(&args(&["--wasm", "-token.wasm"]), true, true, true).is_err());
     }
 }

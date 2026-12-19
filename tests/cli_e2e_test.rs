@@ -2,6 +2,28 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn cli_creates_nested_output_parent_and_writes_json() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("nested").join("dir").join("report.json");
+    let result = Command::new(bin)
+        .args([
+            "sac",
+            "--format",
+            "json",
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(out.is_file());
+    let json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    assert_eq!(json["target_name"], "StellarAssetContract-v2");
+}
+
+#[test]
 fn cli_sac_subcommand_json_and_markdown() {
     let bin = env!("CARGO_BIN_EXE_sepcheck41");
 
