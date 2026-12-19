@@ -715,6 +715,83 @@ mod tests {
     }
 
     #[test]
+    fn burn_negative_field_cases_are_invalid() {
+        let env = Env::default();
+        let from = Address::generate(&env);
+        let other = Address::generate(&env);
+        let symbol = |name: &str| ScVal::Symbol(ScSymbol(name.try_into().unwrap()));
+        let i128_val = |value| ScVal::I128(Int128Parts { hi: 0, lo: value });
+        let event = |topics, data| ContractEvent {
+            type_: ContractEventType::Contract,
+            body: ContractEventBody::V0(ContractEventV0 { topics, data }),
+            ..Default::default()
+        };
+
+        assert!(matches!(
+            validate_burn_event(
+                &env,
+                &[event(
+                    vec![symbol("burn"), address_to_scval(&env, &other)]
+                        .try_into()
+                        .unwrap(),
+                    i128_val(42),
+                )],
+                &from,
+                42,
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_burn_event(
+                &env,
+                &[event(
+                    vec![symbol("burn"), address_to_scval(&env, &from)]
+                        .try_into()
+                        .unwrap(),
+                    i128_val(41),
+                )],
+                &from,
+                42,
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_burn_event(
+                &env,
+                &[event(
+                    vec![symbol("burn")].try_into().unwrap(),
+                    i128_val(42),
+                )],
+                &from,
+                42,
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        let missing_amount = ScVal::Map(Some(
+            vec![ScMapEntry {
+                key: symbol("other"),
+                val: i128_val(42),
+            }]
+            .try_into()
+            .unwrap(),
+        ));
+        assert!(matches!(
+            validate_burn_event(
+                &env,
+                &[event(
+                    vec![symbol("burn"), address_to_scval(&env, &from)]
+                        .try_into()
+                        .unwrap(),
+                    missing_amount,
+                )],
+                &from,
+                42,
+            ),
+            Err(EventError::Invalid(_))
+        ));
+    }
+
+    #[test]
     fn clawback_rejects_concurrent_burn_or_transfer() {
         let env = Env::default();
         let from = Address::generate(&env);
