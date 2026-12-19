@@ -31,4 +31,4 @@ Coverage is limited to the listed local cases. Network transactions, live signat
 
 ## Contribute
 
-See the [development workflow](CONTRIBUTING.md) and [implementation overview](docs/ARCHITECTURE.md). The project is dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).
+See the [development workflow](CONTRIBUTING.md), [implementation overview](docs/ARCHITECTURE.md), and [changelog](CHANGELOG.md). The project is dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).
