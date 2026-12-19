@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WasmInspectionReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "path",
+    "byte_size",
+    "wasm_sha256",
+    "verdict",
+    "scope_note",
+    "valid_wasm_header",
+    "wasm_validation_error",
+    "constructor_input_types",
+    "has_contract_spec",
+    "contract_spec_parsed",
+    "spec_functions",
+    "spec_signature_errors",
+    "exported_functions",
+    "missing_sep41_exports",
+    "host_registered",
+    "host_registration_error",
+    "live_decimals_probe",
+    "live_read_probes",
+    "live_read_probes_passed",
+    "live_read_probes_total"
+  ],
+  "properties": {
+    "path": { "type": "string" },
+    "byte_size": { "type": "integer", "minimum": 0 },
+    "wasm_sha256": { "type": "string" },
+    "verdict": {
+      "enum": ["INTERFACE_VALID", "INTERFACE_INVALID", "PARTIAL_VERIFICATION", "INCONCLUSIVE", "EXECUTION_ERROR"]
+    },
+    "scope_note": { "type": "string" },
+    "valid_wasm_header": { "type": "boolean" },
+    "wasm_validation_error": { "type": ["string", "null"] },
+    "constructor_input_types": { "type": "array", "items": { "type": "string" } },
+    "has_contract_spec": { "type": "boolean" },
+    "contract_spec_parsed": { "type": "boolean" },
+    "spec_functions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "input_count", "input_types"],
+        "properties": {
+          "name": { "type": "string" },
+          "input_count": { "type": "integer", "minimum": 0 },
+          "input_types": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "spec_signature_errors": { "type": "array", "items": { "type": "string" } },
+    "exported_functions": { "type": "array", "items": { "type": "string" } },
+    "missing_sep41_exports": { "type": "array", "items": { "type": "string" } },
+    "host_registered": { "type": "boolean" },
+    "host_registration_error": { "type": ["string", "null"] },
+    "live_decimals_probe": { "type": ["integer", "null"], "minimum": 0 },
+    "live_read_probes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["probe", "passed", "detail"],
+        "properties": {
+          "probe": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "live_read_probes_passed": { "type": "integer", "minimum": 0 },
+    "live_read_probes_total": { "type": "integer", "minimum": 0 }
+  }
+}

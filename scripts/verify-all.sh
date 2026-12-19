@@ -17,7 +17,7 @@ if ! command -v python3 >/dev/null; then
   echo "Install Python 3.9+ to check the flagship reports" >&2
   exit 2
 fi
-cp -R rust-toolchain.toml Cargo.toml Cargo.lock docs src tests examples "$WORK/project/"
+cp -R rust-toolchain.toml Cargo.toml Cargo.lock docs src tests examples schemas "$WORK/project/"
 export CARGO_TARGET_DIR="$ROOT_DIR/target/verification-host"
 export CARGO_INCREMENTAL=0
 cd "$WORK/project"

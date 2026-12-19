@@ -490,6 +490,25 @@ pub fn inspect_external_wasm_bytes(label: &str, wasm_bytes: &[u8]) -> WasmInspec
 mod tests {
     use super::*;
 
+    #[test]
+    fn wasm_report_schema_is_valid_json_and_covers_required_fields() {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../schemas/wasm-inspection-report.schema.json"))
+                .unwrap();
+        let required = schema["required"].as_array().unwrap();
+        assert_eq!(required.len(), 20);
+        let report = inspect_external_wasm_bytes("empty.wasm", &[]);
+        let json = serde_json::to_value(report).unwrap();
+        for field in required {
+            assert!(json.get(field.as_str().unwrap()).is_some());
+        }
+        assert!(schema["properties"]["verdict"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value == "INTERFACE_INVALID"));
+    }
+
     fn reference_signatures() -> Vec<ScSpecFunctionV0> {
         use soroban_sdk::xdr::{ScSpecFunctionInputV0, ScSymbol};
         SEP41_SIGNATURES

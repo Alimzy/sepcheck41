@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SacParityMatrix",
+  "type": "object",
+  "required": ["custom_target", "entries"],
+  "properties": {
+    "custom_target": { "type": "string" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scenario", "sac_outcome", "custom_outcome", "sac_succeeded", "custom_token_succeeded", "diverged", "expectation", "status", "detail"],
+        "properties": {
+          "scenario": { "type": "string" },
+          "sac_outcome": { "$ref": "#/$defs/outcome" },
+          "custom_outcome": { "$ref": "#/$defs/outcome" },
+          "sac_succeeded": { "type": "boolean" },
+          "custom_token_succeeded": { "type": "boolean" },
+          "diverged": { "type": "boolean" },
+          "expectation": {
+            "enum": ["MUST_MATCH_BOTH_SUCCEED", "MUST_MATCH_BOTH_REJECT", "EXPECTED_SAC_REJECTS_CUSTOM_SUCCEEDS", "EXPECTED_SAC_SUCCEEDS_CUSTOM_REJECTS"]
+          },
+          "status": {
+            "enum": ["MATCH", "EXPECTED_DIVERGENCE", "UNEXPECTED_DIVERGENCE", "INCOMPLETE", "EXECUTION_ERROR"]
+          },
+          "detail": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "outcome": {
+      "oneOf": [
+        { "const": "SUCCEEDED" },
+        { "type": "object", "required": ["REJECTED"], "properties": { "REJECTED": { "type": "string" } } },
+        { "type": "object", "required": ["EXPIRED_ALLOWANCE_SPENT"] },
+        { "const": "MISSING" },
+        { "type": "object", "required": ["EXECUTION_ERROR"], "properties": { "EXECUTION_ERROR": { "type": "string" } } }
+      ]
+    }
+  }
+}

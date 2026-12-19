@@ -11,6 +11,11 @@
 - `--quiet` / `-q` suppresses stdout when a report is written with `--out <file>`. `--quiet` requires `--out`; using it without `--out` prints an error to stderr and exits `2`.
 - `<command> --help` or `<command> -h` prints command-specific usage to stderr and exits `0`.
 
+Machine-readable schemas:
+
+- [WASM inspection report](../schemas/wasm-inspection-report.schema.json)
+- [SAC parity matrix](../schemas/sac-parity-matrix.schema.json)
+
 ```bash
 cargo run --locked -- sac --format json --out sac-report.json --quiet
 ```
