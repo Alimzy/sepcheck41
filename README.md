@@ -27,6 +27,15 @@ assert!(behavior.all_passed(), "{}", behavior.to_json().unwrap());
 
 For a compiled binary without that setup, `wasm` checks the ten SEP-41 declarations and exported ABI, then tries registration and five typed reads when no constructor arguments are required. It returns a separate interface verdict. [Rust integration and WASM commands](docs/CLI_GUIDE.md)
 
+```bash
+# Inspect a compiled external token:
+cargo run --locked -- wasm path/to/token.wasm --format markdown
+# Save machine-readable inspection results:
+cargo run --locked -- wasm path/to/token.wasm --format json --out token-report.json
+```
+
+Exit codes: `0` for `INTERFACE_VALID`; `1` for `INTERFACE_INVALID`, `PARTIAL_VERIFICATION`, `INCONCLUSIVE`, or `EXECUTION_ERROR`; `2` for CLI or I/O errors.
+
 Coverage is limited to the listed local cases. Network transactions, live signatures, custom-account authorization and general token compatibility are outside the tested scope. [Requirement coverage](docs/SEP41_COVERAGE.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 
 ## Contribute

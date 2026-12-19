@@ -626,7 +626,7 @@ fn main() -> ExitCode {
             let rendered = if opts.format == "markdown" {
                 Ok(matrix.to_markdown())
             } else {
-                serde_json::to_string_pretty(&matrix)
+                matrix.to_json()
             };
             if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
