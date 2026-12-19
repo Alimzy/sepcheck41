@@ -103,6 +103,61 @@ impl WasmInspectionReport {
         serde_json::to_string_pretty(self)
     }
 
+    /// Export interface inspection findings as SARIF 2.1.0.
+    pub fn to_sarif(&self) -> Result<String, serde_json::Error> {
+        const VALIDATION: &str = "SEP41-WASM-VALIDATION";
+        const EXPORT: &str = "SEP41-WASM-MISSING-EXPORT";
+        const SIGNATURE: &str = "SEP41-WASM-SIGNATURE";
+        const REGISTRATION: &str = "SEP41-WASM-HOST-REGISTRATION";
+        const PROBE: &str = "SEP41-WASM-LIVE-PROBE";
+        let rules = [
+            (VALIDATION, "WebAssembly module validation"),
+            (EXPORT, "Required SEP-41 function exports"),
+            (SIGNATURE, "SEP-41 contractspecv0 and WASM ABI signatures"),
+            (REGISTRATION, "Soroban host registration"),
+            (PROBE, "Live read probe"),
+        ]
+        .into_iter()
+        .map(|(id, description)| {
+            serde_json::json!({ "id": id, "shortDescription": { "text": description } })
+        })
+        .collect();
+
+        let mut results = Vec::new();
+        let mut finding = |rule_id: &str, level: &str, detail: &str| {
+            results.push(serde_json::json!({
+                "ruleId": rule_id,
+                "level": level,
+                "message": { "text": format!("{}: {detail}", self.path) }
+            }));
+        };
+        if let Some(error) = &self.wasm_validation_error {
+            finding(VALIDATION, "error", error);
+        }
+        for export in &self.missing_sep41_exports {
+            finding(EXPORT, "error", &format!("Missing SEP-41 export: {export}"));
+        }
+        for error in &self.spec_signature_errors {
+            finding(SIGNATURE, "error", error);
+        }
+        if let Some(error) = &self.host_registration_error {
+            let level = if self.verdict == WasmVerificationVerdict::Inconclusive {
+                "warning"
+            } else {
+                "error"
+            };
+            finding(REGISTRATION, level, error);
+        }
+        for probe in self.live_read_probes.iter().filter(|probe| !probe.passed) {
+            finding(
+                PROBE,
+                "error",
+                &format!("{}: {}", probe.probe, probe.detail),
+            );
+        }
+        crate::sarif::render(rules, results)
+    }
+
     pub fn to_markdown(&self) -> String {
         let mut out = format!(
             "# SEP-41 External WASM Inspection: {}\n\n- **Verdict:** `{:?}`\n- **SHA-256:** `{}`\n- **Size:** {} bytes\n- **Valid WASM Header:** {}\n- **WASM Validation Error:** {}\n- **Has `contractspecv0`:** {} (parsed: {})\n- **Registered in Soroban Host:** {}\n- **Registration Detail:** {}\n- **Constructor Arguments:** {:?}\n- **Live Read Probes Passed:** {}/{}\n- **Missing SEP-41 Exports:** {}\n- **Spec Signature Errors:** {}\n- **Scope Note:** {}\n",
@@ -493,6 +548,79 @@ pub fn inspect_external_wasm_bytes(label: &str, wasm_bytes: &[u8]) -> WasmInspec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wasm_sarif_reports_valid_and_malformed_modules() {
+        let valid = inspect_external_wasm_bytes(
+            "reference.wasm",
+            include_bytes!("../tests/fixtures/reference_token.wasm"),
+        );
+        assert_eq!(
+            valid.verdict,
+            WasmVerificationVerdict::InterfaceValid,
+            "{valid:?}"
+        );
+        let sarif: serde_json::Value = serde_json::from_str(&valid.to_sarif().unwrap()).unwrap();
+        assert_eq!(sarif["$schema"], "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json");
+        assert_eq!(sarif["version"], "2.1.0");
+        assert_eq!(sarif["runs"][0]["tool"]["driver"]["name"], "sepcheck41");
+        assert!(sarif["runs"][0]["results"].as_array().unwrap().is_empty());
+
+        let invalid = inspect_external_wasm_bytes("malformed.wasm", b"invalid wasm");
+        let sarif: serde_json::Value = serde_json::from_str(&invalid.to_sarif().unwrap()).unwrap();
+        let run = &sarif["runs"][0];
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        let results = run["results"].as_array().unwrap();
+        for id in [
+            "SEP41-WASM-VALIDATION",
+            "SEP41-WASM-MISSING-EXPORT",
+            "SEP41-WASM-SIGNATURE",
+        ] {
+            assert!(rules.iter().any(|rule| rule["id"] == id));
+            assert!(results.iter().any(|result| result["ruleId"] == id));
+        }
+        assert!(results.iter().all(|result| result["level"] == "error"));
+    }
+
+    #[test]
+    fn wasm_sarif_maps_registration_and_read_probe_failures() {
+        let mut report = inspect_external_wasm_bytes(
+            "reference.wasm",
+            include_bytes!("../tests/fixtures/reference_token.wasm"),
+        );
+        report.verdict = WasmVerificationVerdict::PartialVerification;
+        report.live_read_probes[0].passed = false;
+        report.live_read_probes[0].detail = "read failed".into();
+        report.live_read_probes_passed -= 1;
+        let sarif: serde_json::Value = serde_json::from_str(&report.to_sarif().unwrap()).unwrap();
+        let results = sarif["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["ruleId"], "SEP41-WASM-LIVE-PROBE");
+        assert!(results[0]["message"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("decimals: read failed"));
+
+        report.host_registered = false;
+        report.live_read_probes.clear();
+        report.live_read_probes_passed = 0;
+        report.verdict = WasmVerificationVerdict::ExecutionError;
+        report.host_registration_error = Some("registration failed".into());
+        let sarif: serde_json::Value = serde_json::from_str(&report.to_sarif().unwrap()).unwrap();
+        let results = sarif["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["ruleId"], "SEP41-WASM-HOST-REGISTRATION");
+        assert_eq!(results[0]["level"], "error");
+
+        report.verdict = WasmVerificationVerdict::Inconclusive;
+        report.constructor_input_types = vec!["I128".into()];
+        report.host_registration_error = Some("constructor arguments required".into());
+        let sarif: serde_json::Value = serde_json::from_str(&report.to_sarif().unwrap()).unwrap();
+        let results = sarif["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["ruleId"], "SEP41-WASM-HOST-REGISTRATION");
+        assert_eq!(results[0]["level"], "warning");
+    }
 
     #[test]
     fn wasm_report_schema_is_valid_json_and_covers_required_fields() {

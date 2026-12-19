@@ -451,3 +451,74 @@ fn cli_quiet_with_out_writes_file_and_suppresses_stdout() {
     assert!(bare_quiet.stdout.is_empty());
     assert!(String::from_utf8_lossy(&bare_quiet.stderr).contains("--quiet requires --out <file>"));
 }
+
+#[test]
+fn cli_parity_sarif_positive_and_defective_controls() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("parity.sarif");
+    let out = Command::new(bin)
+        .args(["parity", "--format", "sarif"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let sarif: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    assert!(sarif["runs"][0]["results"].as_array().unwrap().is_empty());
+    let out = Command::new(bin)
+        .args(["parity", "--defective", "--format", "sarif", "--out"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let sarif: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        results[0]["ruleId"],
+        "SEP41-PARITY-allowance_expiry_enforcement"
+    );
+}
+
+#[test]
+fn cli_wasm_sarif_valid_and_malformed_inputs() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("contract.wasm");
+    let file = dir.path().join("wasm.sarif");
+    fs::write(&path, include_bytes!("fixtures/reference_token.wasm")).unwrap();
+    let out = Command::new(bin)
+        .arg("wasm")
+        .arg(&path)
+        .args(["--format", "sarif"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let sarif: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    assert!(sarif["runs"][0]["results"].as_array().unwrap().is_empty());
+
+    fs::write(&path, b"invalid wasm").unwrap();
+    let out = Command::new(bin)
+        .arg("wasm")
+        .arg(&path)
+        .args(["--format", "sarif", "--out"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let sarif: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    let run = &sarif["runs"][0];
+    assert_eq!(run["tool"]["driver"]["name"], "sepcheck41");
+    assert!(run["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|result| result["ruleId"] == "SEP41-WASM-VALIDATION"));
+}

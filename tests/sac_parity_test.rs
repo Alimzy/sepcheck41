@@ -358,3 +358,56 @@ fn sac_parity_matrix_json_round_trips_rejected_and_expired_allowance_outcomes() 
     let round_tripped: SacParityMatrix = serde_json::from_str(&json).unwrap();
     assert_eq!(round_tripped, matrix);
 }
+
+#[test]
+fn parity_sarif_reports_only_unexpected_outcomes() {
+    let control = SacParityRunner::run_real_sac_parity_matrix();
+    let defective = SacParityRunner::run_sac_parity_against_defective();
+    for (matrix, expected) in [(control, 0), (defective, 1)] {
+        let sarif: serde_json::Value = serde_json::from_str(&matrix.to_sarif().unwrap()).unwrap();
+        assert_eq!(sarif["version"], "2.1.0");
+        assert!(sarif["$schema"].is_string());
+        let run = &sarif["runs"][0];
+        assert_eq!(run["tool"]["driver"]["name"], "sepcheck41");
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 4);
+        let results = run["results"].as_array().unwrap();
+        assert_eq!(results.len(), expected);
+        if expected == 1 {
+            assert_eq!(
+                results[0]["ruleId"],
+                "SEP41-PARITY-allowance_expiry_enforcement"
+            );
+            assert!(rules.iter().any(|rule| rule["id"] == results[0]["ruleId"]));
+            assert_eq!(results[0]["level"], "error");
+        }
+    }
+}
+
+#[test]
+fn parity_sarif_reports_incomplete_and_execution_error() {
+    let matrix = SacParityMatrix {
+        custom_target: "test".into(),
+        entries: vec![
+            SacParityEntry::evaluate(
+                "incomplete",
+                ParityExecutionOutcome::Missing,
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "missing result",
+            ),
+            SacParityEntry::evaluate(
+                "execution_error",
+                ParityExecutionOutcome::ExecutionError("trap".into()),
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "host trap",
+            ),
+        ],
+    };
+    let sarif: serde_json::Value = serde_json::from_str(&matrix.to_sarif().unwrap()).unwrap();
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["ruleId"], "SEP41-PARITY-incomplete");
+    assert_eq!(results[1]["ruleId"], "SEP41-PARITY-execution_error");
+}

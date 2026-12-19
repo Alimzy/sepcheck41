@@ -4,6 +4,76 @@ use sepcheck41::{
 };
 
 #[test]
+fn host_conformance_schema_matches_live_sac_report() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../schemas/host-conformance-report.schema.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    let report = SorobanHostRunner::run_against_real_sac();
+    let json: serde_json::Value = serde_json::from_str(&report.to_json().unwrap()).unwrap();
+    let definitions = &schema["$defs"];
+    for (object, definition) in std::iter::once((&json, &schema)).chain(
+        json["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| (check, &definitions["HostCheckOutcome"])),
+    ) {
+        let fields = object.as_object().unwrap();
+        let required = definition["required"].as_array().unwrap();
+        assert_eq!(definition["additionalProperties"], false);
+        assert_eq!(fields.len(), required.len());
+        for field in required {
+            let name = field.as_str().unwrap();
+            assert!(fields.contains_key(name), "missing {name}");
+            assert!(
+                definition["properties"].get(name).is_some(),
+                "undefined {name}"
+            );
+        }
+    }
+    assert!(!json["checks"].as_array().unwrap().is_empty());
+    assert!(definitions["OverallVerdict"]["enum"]
+        .as_array()
+        .unwrap()
+        .contains(&json["verdict"]));
+    for check in json["checks"].as_array().unwrap() {
+        assert!(definitions["CheckStatus"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&check["status"]));
+    }
+    // Check every enum variant, including statuses absent from a passing live SAC report.
+    use sepcheck41::{CheckStatus, OverallVerdict};
+    let statuses = [
+        CheckStatus::Pass,
+        CheckStatus::Fail,
+        CheckStatus::Unsupported,
+        CheckStatus::Inconclusive,
+        CheckStatus::ExecutionError,
+    ];
+    let verdicts = [
+        OverallVerdict::BehaviorPass,
+        OverallVerdict::BehaviorFail,
+        OverallVerdict::PartialVerification,
+        OverallVerdict::Inconclusive,
+        OverallVerdict::ExecutionError,
+    ];
+    assert_eq!(
+        definitions["CheckStatus"]["enum"],
+        serde_json::to_value(statuses).unwrap()
+    );
+    assert_eq!(
+        definitions["OverallVerdict"]["enum"],
+        serde_json::to_value(verdicts).unwrap()
+    );
+}
+
+#[test]
 fn test_real_soroban_host_runner_passes_sac_conformance() {
     let report = SorobanHostRunner::run_against_real_sac();
     assert!(

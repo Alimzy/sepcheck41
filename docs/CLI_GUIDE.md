@@ -6,7 +6,7 @@
 
 ## Common options
 
-- `--format json|markdown|sarif` selects the report format. `sarif` is supported by `sac`, `auth`, and `compare` only.
+- `--format json|markdown|sarif` selects the report format. `sarif` is supported by `sac`, `auth`, `compare`, `parity`, and `wasm`.
 - `--out <file>` writes the rendered report to a file. By default the report also prints to stdout.
 - `--quiet` / `-q` suppresses stdout when a report is written with `--out <file>`. `--quiet` requires `--out`; using it without `--out` prints an error to stderr and exits `2`.
 - `<command> --help` or `<command> -h` prints command-specific usage to stderr and exits `0`.
@@ -14,6 +14,7 @@
 
 Machine-readable schemas:
 
+- [Host conformance report](../schemas/host-conformance-report.schema.json)
 - [WASM inspection report](../schemas/wasm-inspection-report.schema.json)
 - [SAC parity matrix](../schemas/sac-parity-matrix.schema.json)
 
@@ -76,20 +77,27 @@ Exit `0` requires the reference to pass and the mutant to fail exactly `SEP41-AL
 ```bash
 # Positive control (exits 0)
 cargo run --locked -- parity --format markdown
+cargo run --locked -- parity --format sarif --out parity.sarif.json
 
 # Negative control demonstrating non-zero exit (1) on unexpected divergence
 cargo run --locked -- parity --defective --format json
+cargo run --locked -- parity --defective --format sarif --out parity-defective.sarif.json
 ```
+
+Parity SARIF reports unexpected divergences, incomplete scenarios, and execution errors. Expected protocol divergences and matching scenarios produce no findings.
 
 ### 6. `sepcheck41 wasm` — External `.wasm` Interface & Live Read Probe
 
 ```bash
 cargo run --locked -- wasm path/to/token.wasm --format json
 cargo run --locked -- wasm path/to/token.wasm --format markdown
+cargo run --locked -- wasm path/to/token.wasm --format sarif --out wasm.sarif.json
 ```
 
 Verdicts emitted: `INTERFACE_VALID`, `INTERFACE_INVALID`, `PARTIAL_VERIFICATION`, `INCONCLUSIVE`, `EXECUTION_ERROR`. Passing `INTERFACE_VALID` proves valid WASM, valid `contractspecv0` SEP-41 signatures, all ten exports with the core WASM ABI, host registration, and five typed read probes — it does **not** claim full stateful behavioral conformance for arbitrary uninitialized WASMs.
 
+
+WASM SARIF reports validation, missing exports, signature/ABI, registration, and live read probe errors. Constructor-required registration is an inconclusive warning. `INTERFACE_VALID` produces zero findings.
 
 ## Use the Rust runner with your integration tests
 
@@ -109,3 +117,5 @@ After repeating provisioning in a fresh environment, use `run_auth_enforcement_s
 To compare your provisioned token directly against a local Stellar Asset Contract v2 on standard transfer, trustline deauthorization, issuer clawback, and allowance expiration, call `SacParityRunner::run_against_custom_contract(&env, "my token", &token_id, &owner)` in a fresh protocol-30 (`protocol >= 29`) environment with `env.mock_all_auths()` and an owner balance of at least 500 base units.
 
 Check the report verdict before reading per-case results. `HARNESS-EXECUTION` with a `setup:` detail identifies invalid preconditions. An unobservable required read during execution also returns `EXECUTION_ERROR`. A completed case that contradicts its assertion produces a requirement-labelled `FAIL`. Print or save `to_json()` when using the verdict as a CI gate.
+
+For GitHub Actions examples, exit-code handling, and SARIF uploads, see the [CI integration guide](CI_INTEGRATION.md).
