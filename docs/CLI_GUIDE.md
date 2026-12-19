@@ -10,6 +10,7 @@
 - `--out <file>` writes the rendered report to a file. By default the report also prints to stdout.
 - `--quiet` / `-q` suppresses stdout when a report is written with `--out <file>`. `--quiet` requires `--out`; using it without `--out` prints an error to stderr and exits `2`.
 - `<command> --help` or `<command> -h` prints command-specific usage to stderr and exits `0`.
+- `sepcheck41 --version` or `sepcheck41 -V` prints the package version and exits `0`.
 
 Machine-readable schemas:
 

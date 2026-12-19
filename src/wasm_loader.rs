@@ -99,6 +99,10 @@ impl WasmInspectionReport {
         self.verdict == WasmVerificationVerdict::InterfaceValid
     }
 
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
     pub fn to_markdown(&self) -> String {
         let mut out = format!(
             "# SEP-41 External WASM Inspection: {}\n\n- **Verdict:** `{:?}`\n- **SHA-256:** `{}`\n- **Size:** {} bytes\n- **Valid WASM Header:** {}\n- **WASM Validation Error:** {}\n- **Has `contractspecv0`:** {} (parsed: {})\n- **Registered in Soroban Host:** {}\n- **Registration Detail:** {}\n- **Constructor Arguments:** {:?}\n- **Live Read Probes Passed:** {}/{}\n- **Missing SEP-41 Exports:** {}\n- **Spec Signature Errors:** {}\n- **Scope Note:** {}\n",
@@ -805,5 +809,66 @@ mod tests {
             .spec_signature_errors
             .iter()
             .any(|error| error.contains("failed to decode contractspecv0 XDR")));
+    }
+
+    #[test]
+    fn external_file_missing_and_empty_file_are_handled() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.wasm");
+        let error = inspect_external_wasm_file(&missing).unwrap_err();
+        assert!(error.contains(&missing.display().to_string()));
+
+        let empty = dir.path().join("empty.wasm");
+        fs::write(&empty, []).unwrap();
+        let report = inspect_external_wasm_file(&empty).unwrap();
+        assert_eq!(report.verdict, WasmVerificationVerdict::InterfaceInvalid);
+        assert_eq!(report.byte_size, 0);
+        assert!(!report.valid_wasm_header);
+        assert_eq!(
+            report.wasm_sha256,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn verdict_rejects_each_interface_flag_and_partial_probe_totals() {
+        assert_eq!(
+            classify_wasm_verdict(false, true, true, &[], &[], true, false, 5, 5),
+            WasmVerificationVerdict::InterfaceInvalid
+        );
+        assert_eq!(
+            classify_wasm_verdict(true, false, true, &[], &[], true, false, 5, 5),
+            WasmVerificationVerdict::InterfaceInvalid
+        );
+        assert_eq!(
+            classify_wasm_verdict(true, true, false, &[], &[], true, false, 5, 5),
+            WasmVerificationVerdict::InterfaceInvalid
+        );
+        assert_eq!(
+            classify_wasm_verdict(
+                true,
+                true,
+                true,
+                &["balance".into()],
+                &[],
+                true,
+                false,
+                5,
+                5
+            ),
+            WasmVerificationVerdict::InterfaceInvalid
+        );
+        assert_eq!(
+            classify_wasm_verdict(true, true, true, &[], &[], true, false, 4, 4),
+            WasmVerificationVerdict::PartialVerification
+        );
+    }
+
+    #[test]
+    fn wasm_report_json_round_trips() {
+        let report = inspect_external_wasm_bytes("empty.wasm", &[]);
+        let json = report.to_json().unwrap();
+        let decoded: WasmInspectionReport = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, report);
     }
 }

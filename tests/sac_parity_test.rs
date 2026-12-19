@@ -322,3 +322,39 @@ fn caller_custom_contract_rejects_ledger_sequence_outside_supported_bounds() {
         .detail
         .contains("caller parity preconditions"));
 }
+
+#[test]
+fn sac_parity_matrix_json_round_trips_rejected_and_expired_allowance_outcomes() {
+    let matrix = SacParityMatrix {
+        custom_target: "RoundTripToken".into(),
+        entries: vec![
+            SacParityEntry::evaluate(
+                "expired_allowance",
+                ParityExecutionOutcome::ExpiredAllowanceSpent {
+                    expiration_ledger: 100,
+                    spend_ledger: 101,
+                    reported_allowance: 90,
+                    amount: 10,
+                    sender_before: 500,
+                    sender_after: 490,
+                    recipient_before: 0,
+                    recipient_after: 10,
+                },
+                ParityExecutionOutcome::Succeeded,
+                ParityExpectation::MustMatchBothSucceed,
+                "expired allowance was spent",
+            ),
+            SacParityEntry::evaluate(
+                "rejected_operation",
+                ParityExecutionOutcome::Rejected("insufficient balance".into()),
+                ParityExecutionOutcome::Rejected("insufficient balance".into()),
+                ParityExpectation::MustMatchBothReject,
+                "both implementations rejected the operation",
+            ),
+        ],
+    };
+
+    let json = matrix.to_json().unwrap();
+    let round_tripped: SacParityMatrix = serde_json::from_str(&json).unwrap();
+    assert_eq!(round_tripped, matrix);
+}

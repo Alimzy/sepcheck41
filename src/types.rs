@@ -9,10 +9,21 @@ pub struct TokenMetadata {
 
 impl TokenMetadata {
     pub fn format_scaled(&self, raw_amount: i128) -> String {
+        if self.decimal == 0 {
+            return raw_amount.to_string();
+        }
         let factor = 10i128.pow(self.decimal);
-        let whole = raw_amount / factor;
-        let frac = (raw_amount % factor).abs();
-        format!("{}.{:0width$}", whole, frac, width = self.decimal as usize)
+        let absolute = raw_amount.unsigned_abs();
+        let whole = absolute / factor as u128;
+        let frac = absolute % factor as u128;
+        let sign = if raw_amount.is_negative() { "-" } else { "" };
+        format!(
+            "{}{}.{:0width$}",
+            sign,
+            whole,
+            frac,
+            width = self.decimal as usize
+        )
     }
 
     pub fn validate_symbol_format(symbol: &str) -> Result<(), &'static str> {
@@ -35,6 +46,33 @@ pub struct AllowanceEntry {
     pub spender: String,
     pub amount: i128,
     pub expiration_ledger: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TokenMetadata;
+
+    fn metadata(decimal: u32) -> TokenMetadata {
+        TokenMetadata {
+            decimal,
+            name: "Test".to_string(),
+            symbol: "TEST".to_string(),
+        }
+    }
+
+    #[test]
+    fn format_scaled_preserves_sign_and_zero_decimal_formatting() {
+        let metadata = metadata(7);
+        assert_eq!(metadata.format_scaled(15_000_000), "1.5000000");
+        assert_eq!(metadata.format_scaled(0), "0.0000000");
+        assert_eq!(metadata.format_scaled(-5), "-0.0000005");
+        assert_eq!(metadata.format_scaled(-15_000_000), "-1.5000000");
+
+        let zero = metadata(0);
+        assert_eq!(zero.format_scaled(42), "42");
+        assert_eq!(zero.format_scaled(-42), "-42");
+        assert_eq!(zero.format_scaled(0), "0");
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
