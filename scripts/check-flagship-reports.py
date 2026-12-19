@@ -1,5 +1,6 @@
 """Check the outputs of the flagship CLI without importing its implementation."""
 
+import argparse
 import hashlib
 import json
 import sys
@@ -120,9 +121,27 @@ def verify(reports, wasm):
             "standalone parity evidence differs from flagship")
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Verify flagship sepcheck41 report outputs and WASM inspection evidence."
+    )
+    parser.add_argument(
+        "reports_dir",
+        type=Path,
+        help="Directory containing generated flagship JSON and SARIF reports.",
+    )
+    parser.add_argument(
+        "wasm_path",
+        type=Path,
+        help="Path to the compiled reference WASM binary checked during verification.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
+    args = parse_args()
     try:
-        verify(*map(Path, sys.argv[1:]))
+        verify(args.reports_dir, args.wasm_path)
     except (OSError, ValueError, TypeError, KeyError) as error:
         sys.exit(f"Invalid flagship evidence: {error}")
     print("Verified report content and the expired-allowance spend.")
