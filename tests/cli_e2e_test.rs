@@ -2,6 +2,20 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn cli_version_flags() {
+    let bin = env!("CARGO_BIN_EXE_sepcheck41");
+    let expected = format!("sepcheck41 {}", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        let out = Command::new(bin).arg(flag).output().unwrap();
+        assert!(out.status.success());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("sepcheck41"));
+        assert!(stdout.contains(env!("CARGO_PKG_VERSION")));
+        assert_eq!(stdout.trim(), expected);
+    }
+}
+
+#[test]
 fn cli_sac_subcommand_json_and_markdown() {
     let bin = env!("CARGO_BIN_EXE_sepcheck41");
 
