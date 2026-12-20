@@ -8,6 +8,7 @@ use soroban_sdk::{
     token::{Client as TokenClient, StellarAssetClient},
     Address, Env,
 };
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -57,6 +58,29 @@ pub enum ParityStatus {
     UnexpectedDivergence,
     Incomplete,
     ExecutionError,
+}
+
+impl fmt::Display for ParityExpectation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::MustMatchBothSucceed => "MUST_MATCH_BOTH_SUCCEED",
+            Self::MustMatchBothReject => "MUST_MATCH_BOTH_REJECT",
+            Self::ExpectedSacRejectsCustomSucceeds => "EXPECTED_SAC_REJECTS_CUSTOM_SUCCEEDS",
+            Self::ExpectedSacSucceedsCustomRejects => "EXPECTED_SAC_SUCCEEDS_CUSTOM_REJECTS",
+        })
+    }
+}
+
+impl fmt::Display for ParityStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Match => "MATCH",
+            Self::ExpectedDivergence => "EXPECTED_DIVERGENCE",
+            Self::UnexpectedDivergence => "UNEXPECTED_DIVERGENCE",
+            Self::Incomplete => "INCOMPLETE",
+            Self::ExecutionError => "EXECUTION_ERROR",
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +176,20 @@ pub struct SacParityMatrix {
 }
 
 impl SacParityMatrix {
+    pub fn match_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.status == ParityStatus::Match)
+            .count()
+    }
+
+    pub fn expected_divergence_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.status == ParityStatus::ExpectedDivergence)
+            .count()
+    }
+
     pub fn divergence_count(&self) -> usize {
         self.entries.iter().filter(|e| e.diverged).count()
     }
@@ -539,6 +577,114 @@ fn expiry_outcomes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parity_status_display_matches_json_representation() {
+        for (status, expected) in [
+            (ParityStatus::Match, "MATCH"),
+            (ParityStatus::ExpectedDivergence, "EXPECTED_DIVERGENCE"),
+            (ParityStatus::UnexpectedDivergence, "UNEXPECTED_DIVERGENCE"),
+            (ParityStatus::Incomplete, "INCOMPLETE"),
+            (ParityStatus::ExecutionError, "EXECUTION_ERROR"),
+        ] {
+            assert_eq!(status.to_string(), expected);
+            assert_eq!(
+                serde_json::to_value(status).unwrap(),
+                serde_json::Value::String(expected.to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn parity_expectation_display_matches_json_representation() {
+        for (expectation, expected) in [
+            (
+                ParityExpectation::MustMatchBothSucceed,
+                "MUST_MATCH_BOTH_SUCCEED",
+            ),
+            (
+                ParityExpectation::MustMatchBothReject,
+                "MUST_MATCH_BOTH_REJECT",
+            ),
+            (
+                ParityExpectation::ExpectedSacRejectsCustomSucceeds,
+                "EXPECTED_SAC_REJECTS_CUSTOM_SUCCEEDS",
+            ),
+            (
+                ParityExpectation::ExpectedSacSucceedsCustomRejects,
+                "EXPECTED_SAC_SUCCEEDS_CUSTOM_REJECTS",
+            ),
+        ] {
+            assert_eq!(expectation.to_string(), expected);
+            assert_eq!(
+                serde_json::to_value(expectation).unwrap(),
+                serde_json::Value::String(expected.to_string())
+            );
+        }
+    }
+
+    fn entry_with_status(scenario: &str, status: ParityStatus) -> SacParityEntry {
+        SacParityEntry {
+            scenario: scenario.to_string(),
+            sac_outcome: ParityExecutionOutcome::Succeeded,
+            custom_outcome: ParityExecutionOutcome::Succeeded,
+            sac_succeeded: true,
+            custom_token_succeeded: true,
+            diverged: status == ParityStatus::ExpectedDivergence,
+            expectation: ParityExpectation::MustMatchBothSucceed,
+            status,
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn match_and_expected_divergence_counts_cover_empty_and_mixed() {
+        let empty = SacParityMatrix {
+            custom_target: "ReferenceSep41Token".to_string(),
+            entries: vec![],
+        };
+        assert_eq!(empty.match_count(), 0);
+        assert_eq!(empty.expected_divergence_count(), 0);
+
+        let mixed = SacParityMatrix {
+            custom_target: "ReferenceSep41Token".to_string(),
+            entries: vec![
+                entry_with_status("match-1", ParityStatus::Match),
+                entry_with_status("match-2", ParityStatus::Match),
+                entry_with_status("expected", ParityStatus::ExpectedDivergence),
+                entry_with_status("unexpected", ParityStatus::UnexpectedDivergence),
+                entry_with_status("incomplete", ParityStatus::Incomplete),
+                entry_with_status("error", ParityStatus::ExecutionError),
+            ],
+        };
+        assert_eq!(mixed.match_count(), 2);
+        assert_eq!(mixed.expected_divergence_count(), 1);
+    }
+
+    #[test]
+    fn match_and_expected_divergence_counts_match_real_matrix() {
+        let matrix = SacParityRunner::run_real_sac_parity_matrix();
+        assert_eq!(
+            matrix.match_count(),
+            matrix
+                .entries
+                .iter()
+                .filter(|e| e.status == ParityStatus::Match)
+                .count()
+        );
+        assert_eq!(
+            matrix.expected_divergence_count(),
+            matrix
+                .entries
+                .iter()
+                .filter(|e| e.status == ParityStatus::ExpectedDivergence)
+                .count()
+        );
+        assert_eq!(
+            matrix.match_count() + matrix.expected_divergence_count(),
+            matrix.entries.len() - matrix.unexpected_failures().len()
+        );
+    }
 
     #[test]
     fn empty_matrix_fails_with_zero_divergences() {

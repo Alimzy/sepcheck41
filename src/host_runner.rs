@@ -134,6 +134,17 @@ impl HostConformanceReport {
             .collect()
     }
 
+    pub fn passed_checks(&self) -> Vec<&HostCheckOutcome> {
+        self.checks
+            .iter()
+            .filter(|c| c.status == CheckStatus::Pass && c.passed)
+            .collect()
+    }
+
+    pub fn check_count(&self) -> usize {
+        self.checks.len()
+    }
+
     pub fn passed_count(&self) -> usize {
         self.checks
             .iter()
@@ -1675,6 +1686,49 @@ mod tests {
     }
 
     #[test]
+    fn passed_checks_and_check_count_cover_empty_all_passing_mixed_and_malformed() {
+        let empty = HostConformanceReport::from_checks("empty", "test", vec![], 0);
+        assert_eq!(empty.check_count(), 0);
+        assert!(empty.passed_checks().is_empty());
+
+        let passing = HostConformanceReport::from_checks(
+            "all",
+            "auth",
+            vec![
+                HostCheckOutcome::pass("a", "test", "ok"),
+                HostCheckOutcome::pass("b", "test", "ok"),
+            ],
+            0,
+        );
+        assert_eq!(passing.check_count(), 2);
+        assert_eq!(passing.passed_checks().len(), 2);
+        assert_eq!(passing.passed_checks().len(), passing.passed_count());
+
+        let malformed = HostCheckOutcome {
+            requirement_id: "malformed".into(),
+            spec_ref: "test".into(),
+            status: CheckStatus::Pass,
+            passed: false,
+            detail: "Pass status but passed flag is false".into(),
+        };
+        let mixed = HostConformanceReport::from_checks(
+            "mixed",
+            "behavior",
+            vec![
+                HostCheckOutcome::pass("pass", "test", "ok"),
+                HostCheckOutcome::fail("fail", "test", "bad"),
+                malformed,
+            ],
+            0,
+        );
+        assert_eq!(mixed.check_count(), 3);
+        let passed = mixed.passed_checks();
+        assert_eq!(passed.len(), 1);
+        assert_eq!(passed[0].requirement_id, "pass");
+        assert_eq!(passed.len(), mixed.passed_count());
+    }
+
+    #[test]
     fn report_count_and_summary_helpers_cover_empty_mixed_and_passing() {
         let empty = HostConformanceReport::from_checks("empty", "test", vec![], 0);
         assert_eq!(empty.passed_count(), 0);
@@ -1698,7 +1752,10 @@ mod tests {
         let passing = HostConformanceReport::from_checks(
             "all",
             "auth",
-            vec![HostCheckOutcome::pass("a", "test", "ok"), HostCheckOutcome::pass("b", "test", "ok")],
+            vec![
+                HostCheckOutcome::pass("a", "test", "ok"),
+                HostCheckOutcome::pass("b", "test", "ok"),
+            ],
             0,
         );
         assert_eq!(passing.passed_count(), 2);
