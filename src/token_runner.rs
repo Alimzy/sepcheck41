@@ -562,4 +562,125 @@ mod tests {
             expected_under
         );
     }
+
+    #[test]
+    fn metadata_getters_return_defaults_and_configured_values() {
+        let default_state = MockTokenState::default();
+        assert_eq!(TokenRunner::decimals(&default_state), 7);
+        assert_eq!(TokenRunner::name(&default_state), "");
+        assert_eq!(TokenRunner::symbol(&default_state), "");
+
+        let configured_state = MockTokenState::new("USD Coin", "USDC", 6);
+        assert_eq!(TokenRunner::decimals(&configured_state), 6);
+        assert_eq!(TokenRunner::name(&configured_state), "USD Coin");
+        assert_eq!(TokenRunner::symbol(&configured_state), "USDC");
+    }
+
+    #[test]
+    fn validate_allowance_ttl_exact_boundary_and_u32_max_saturation() {
+        let current_ledger = 1_000;
+        let max_duration_ledgers = 500;
+        let max_allowed = current_ledger + max_duration_ledgers;
+
+        assert_eq!(
+            TokenRunner::validate_allowance_ttl(max_allowed, current_ledger, max_duration_ledgers),
+            Ok(())
+        );
+        assert_eq!(
+            TokenRunner::validate_allowance_ttl(
+                max_allowed + 1,
+                current_ledger,
+                max_duration_ledgers,
+            ),
+            Err(TokenError::AllowanceExpirationExceeded {
+                expiration: max_allowed + 1,
+                max_allowed,
+            })
+        );
+
+        assert_eq!(
+            TokenRunner::validate_allowance_ttl(u32::MAX, u32::MAX - 10, 100),
+            Ok(())
+        );
+
+        assert_eq!(
+            TokenRunner::validate_allowance_ttl(current_ledger, current_ledger, 0),
+            Ok(())
+        );
+        assert_eq!(
+            TokenRunner::validate_allowance_ttl(current_ledger + 1, current_ledger, 0),
+            Err(TokenError::AllowanceExpirationExceeded {
+                expiration: current_ledger + 1,
+                max_allowed: current_ledger,
+            })
+        );
+    }
+
+    #[test]
+    fn transfer_and_transfer_from_error_paths_preserve_state() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.current_ledger = 100;
+        state.mint("ALICE", 50);
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 200, 500, true)
+            .expect("approve should succeed");
+
+        let balances_before = state.balances.clone();
+        let allowances_before = state.allowances.clone();
+        let supply_before = state.total_supply;
+        let events_before = state.emitted_events.len();
+
+        // transfer failure branches
+        assert_eq!(
+            TokenRunner::transfer(&mut state, "ALICE", "BOB", -10, true),
+            Err(TokenError::NegativeAmount(-10))
+        );
+        assert_eq!(
+            TokenRunner::transfer(&mut state, "ALICE", "BOB", 51, true),
+            Err(TokenError::InsufficientBalance {
+                account: "ALICE".to_string(),
+                requested: 51,
+                available: 50,
+            })
+        );
+        assert_eq!(
+            TokenRunner::transfer(&mut state, "UNFUNDED", "BOB", 1, true),
+            Err(TokenError::InsufficientBalance {
+                account: "UNFUNDED".to_string(),
+                requested: 1,
+                available: 0,
+            })
+        );
+
+        // transfer_from failure branches
+        assert_eq!(
+            TokenRunner::transfer_from(&mut state, "SPENDER", "ALICE", "BOB", -5, true),
+            Err(TokenError::NegativeAmount(-5))
+        );
+        assert_eq!(
+            TokenRunner::transfer_from(&mut state, "SPENDER", "ALICE", "BOB", 10, false),
+            Err(TokenError::Unauthorized("SPENDER".to_string()))
+        );
+        assert_eq!(
+            TokenRunner::transfer_from(&mut state, "OTHER_SPENDER", "ALICE", "BOB", 10, true),
+            Err(TokenError::InsufficientAllowance {
+                spender: "OTHER_SPENDER".to_string(),
+                from: "ALICE".to_string(),
+                requested: 10,
+                allowed: 0,
+            })
+        );
+        assert_eq!(
+            TokenRunner::transfer_from(&mut state, "SPENDER", "ALICE", "BOB", 100, true),
+            Err(TokenError::InsufficientBalance {
+                account: "ALICE".to_string(),
+                requested: 100,
+                available: 50,
+            })
+        );
+
+        assert_eq!(state.balances, balances_before);
+        assert_eq!(state.allowances, allowances_before);
+        assert_eq!(state.total_supply, supply_before);
+        assert_eq!(state.emitted_events.len(), events_before);
+    }
 }
