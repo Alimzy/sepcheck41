@@ -108,6 +108,9 @@ impl TokenRunner {
         expiration_ledger: u32,
         authorized: bool,
     ) -> Result<(), TokenError> {
+        if amount < 0 {
+            return Err(TokenError::NegativeAmount(amount));
+        }
         if !authorized {
             return Err(TokenError::Unauthorized(from.to_string()));
         }
@@ -285,6 +288,13 @@ impl TokenRunner {
         *state.balances.entry(from.to_string()).or_insert(0) -= amount;
         state.total_supply -= amount;
         state.allowances.get_mut(&key).unwrap().amount -= amount;
+        state.emitted_events.push(crate::events::EmittedTokenEvent {
+            ledger: state.current_ledger,
+            event: crate::events::TokenEventType::Burn {
+                from: from.to_string(),
+                amount,
+            },
+        });
 
         Ok(())
     }
@@ -404,13 +414,152 @@ impl TokenRunner {
 
     /// Verifies that total_supply matches the sum of all account balances.
     pub fn verify_supply_invariants(state: &MockTokenState) -> Result<(), TokenError> {
-        let actual_sum = state.total_balance_sum();
-        if state.total_supply != actual_sum {
-            return Err(TokenError::SupplyInvariantViolation {
-                expected: state.total_supply,
-                actual: actual_sum,
-            });
-        }
-        Ok(())
+        Self::verify_supply_invariant(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::{EmittedTokenEvent, TokenEventType};
+
+    #[test]
+    fn burn_from_emits_burn_event_on_success_and_not_on_failure() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.current_ledger = 1234;
+        state.mint("ALICE", 1_000);
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 500, 1500, true)
+            .expect("approve should succeed");
+        let events_after_approve = state.emitted_events.len();
+
+        TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 200, true)
+            .expect("burn_from should succeed");
+        assert_eq!(state.emitted_events.len(), events_after_approve + 1);
+        assert_eq!(
+            state.emitted_events.last(),
+            Some(&EmittedTokenEvent {
+                ledger: 1234,
+                event: TokenEventType::Burn {
+                    from: "ALICE".to_string(),
+                    amount: 200,
+                },
+            })
+        );
+
+        let events_before_failures = state.emitted_events.len();
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", -1, true),
+            Err(TokenError::NegativeAmount(-1))
+        );
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 50, false),
+            Err(TokenError::Unauthorized("SPENDER".to_string()))
+        );
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 400, true),
+            Err(TokenError::InsufficientAllowance {
+                spender: "SPENDER".to_string(),
+                from: "ALICE".to_string(),
+                requested: 400,
+                allowed: 300,
+            })
+        );
+        state.current_ledger = 1501;
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 10, true),
+            Err(TokenError::AllowanceExpired {
+                expiration: 1500,
+                current: 1501,
+            })
+        );
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 2_000, 2000, true)
+            .expect("approve should succeed");
+        let events_before_insufficient_balance = state.emitted_events.len();
+        assert_eq!(
+            TokenRunner::burn_from(&mut state, "SPENDER", "ALICE", 1_000, true),
+            Err(TokenError::InsufficientBalance {
+                account: "ALICE".to_string(),
+                requested: 1_000,
+                available: 800,
+            })
+        );
+
+        assert_eq!(
+            state.emitted_events.len(),
+            events_before_insufficient_balance
+        );
+        assert_eq!(
+            events_before_insufficient_balance,
+            events_before_failures + 1
+        );
+    }
+
+    #[test]
+    fn approve_rejects_negative_amount_and_allows_zero() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+
+        let err = TokenRunner::approve(&mut state, "ALICE", "SPENDER", -1, 1500, true)
+            .expect_err("negative approval must fail");
+        assert_eq!(err, TokenError::NegativeAmount(-1));
+        assert!(state.allowances.is_empty());
+        assert!(state.emitted_events.is_empty());
+
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 0, 1500, true)
+            .expect("zero-amount approval must succeed");
+        assert_eq!(
+            state
+                .allowances
+                .get(&("ALICE".to_string(), "SPENDER".to_string())),
+            Some(&AllowanceEntry {
+                from: "ALICE".to_string(),
+                spender: "SPENDER".to_string(),
+                amount: 0,
+                expiration_ledger: 1500,
+            })
+        );
+        assert_eq!(
+            state.emitted_events,
+            vec![EmittedTokenEvent {
+                ledger: state.current_ledger,
+                event: TokenEventType::Approve {
+                    from: "ALICE".to_string(),
+                    spender: "SPENDER".to_string(),
+                    amount: 0,
+                    expiration_ledger: 1500,
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn verify_supply_invariants_agrees_with_verify_supply_invariant() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.mint("ALICE", 600);
+        state.mint("BOB", 400);
+
+        assert_eq!(TokenRunner::verify_supply_invariant(&state), Ok(()));
+        assert_eq!(
+            TokenRunner::verify_supply_invariants(&state),
+            TokenRunner::verify_supply_invariant(&state)
+        );
+
+        state.total_supply = 1_250;
+        let expected_over = Err(TokenError::SupplyInvariantViolation {
+            expected: 1_250,
+            actual: 1_000,
+        });
+        assert_eq!(TokenRunner::verify_supply_invariant(&state), expected_over);
+        assert_eq!(TokenRunner::verify_supply_invariants(&state), expected_over);
+
+        state.total_supply = 750;
+        let expected_under = Err(TokenError::SupplyInvariantViolation {
+            expected: 750,
+            actual: 1_000,
+        });
+        assert_eq!(TokenRunner::verify_supply_invariant(&state), expected_under);
+        assert_eq!(
+            TokenRunner::verify_supply_invariants(&state),
+            expected_under
+        );
     }
 }

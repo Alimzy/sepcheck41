@@ -634,4 +634,89 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn parity_execution_outcome_helpers_match_only_their_variants() {
+        let succeeded = ParityExecutionOutcome::Succeeded;
+        let rejected = ParityExecutionOutcome::Rejected("contract error".to_string());
+        let expired = ParityExecutionOutcome::ExpiredAllowanceSpent {
+            expiration_ledger: 520,
+            spend_ledger: 521,
+            reported_allowance: 90,
+            amount: 10,
+            sender_before: 400,
+            sender_after: 390,
+            recipient_before: 100,
+            recipient_after: 110,
+        };
+        let missing = ParityExecutionOutcome::Missing;
+        let execution_error = ParityExecutionOutcome::ExecutionError("setup failed".to_string());
+
+        assert!(succeeded.is_succeeded());
+        assert!(!rejected.is_succeeded());
+        assert!(!expired.is_succeeded());
+        assert!(!missing.is_succeeded());
+        assert!(!execution_error.is_succeeded());
+
+        assert!(!succeeded.is_rejected());
+        assert!(rejected.is_rejected());
+        assert!(!expired.is_rejected());
+        assert!(!missing.is_rejected());
+        assert!(!execution_error.is_rejected());
+    }
+
+    #[test]
+    fn parity_execution_outcome_json_round_trip_uses_screaming_snake_case_tags() {
+        let cases = [
+            (ParityExecutionOutcome::Succeeded, "SUCCEEDED", true),
+            (ParityExecutionOutcome::Missing, "MISSING", true),
+            (
+                ParityExecutionOutcome::Rejected("insufficient balance".to_string()),
+                "REJECTED",
+                false,
+            ),
+            (
+                ParityExecutionOutcome::ExpiredAllowanceSpent {
+                    expiration_ledger: 520,
+                    spend_ledger: 521,
+                    reported_allowance: 90,
+                    amount: 10,
+                    sender_before: 400,
+                    sender_after: 390,
+                    recipient_before: 100,
+                    recipient_after: 110,
+                },
+                "EXPIRED_ALLOWANCE_SPENT",
+                false,
+            ),
+            (
+                ParityExecutionOutcome::ExecutionError("host panic".to_string()),
+                "EXECUTION_ERROR",
+                false,
+            ),
+        ];
+
+        for (outcome, expected_tag, is_unit_variant) in cases {
+            let json = serde_json::to_string(&outcome).expect("serialize ParityExecutionOutcome");
+            let parsed_value: serde_json::Value =
+                serde_json::from_str(&json).expect("parse serialized JSON");
+
+            if is_unit_variant {
+                assert_eq!(parsed_value, serde_json::Value::String(expected_tag.into()));
+            } else {
+                let obj = parsed_value
+                    .as_object()
+                    .expect("non-unit variant should serialize as JSON object");
+                assert_eq!(obj.len(), 1);
+                assert!(
+                    obj.contains_key(expected_tag),
+                    "expected tag {expected_tag} in {json}"
+                );
+            }
+
+            let round_tripped: ParityExecutionOutcome =
+                serde_json::from_str(&json).expect("deserialize ParityExecutionOutcome");
+            assert_eq!(round_tripped, outcome);
+        }
+    }
 }
