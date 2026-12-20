@@ -121,7 +121,9 @@ fn parse_opts(
                 }
                 let value = args[i + 1].as_str();
                 if value.trim().is_empty() || value.starts_with('-') {
-                    return Err("--format requires a non-empty value not starting with '-'".to_string());
+                    return Err(
+                        "--format requires a non-empty value not starting with '-'".to_string()
+                    );
                 }
                 format_seen = true;
                 format = value;
@@ -136,7 +138,9 @@ fn parse_opts(
                 }
                 let value = args[i + 1].as_str();
                 if value.trim().is_empty() || value.starts_with('-') {
-                    return Err("--out requires a non-empty file path not starting with '-'".to_string());
+                    return Err(
+                        "--out requires a non-empty file path not starting with '-'".to_string()
+                    );
                 }
                 out_seen = true;
                 out_path = Some(value);
@@ -159,7 +163,9 @@ fn parse_opts(
                 }
                 let value = args[i + 1].as_str();
                 if value.trim().is_empty() || value.starts_with('-') {
-                    return Err("--wasm requires a non-empty file path not starting with '-'".to_string());
+                    return Err(
+                        "--wasm requires a non-empty file path not starting with '-'".to_string(),
+                    );
                 }
                 wasm_seen = true;
                 wasm_path = Some(value);
@@ -196,7 +202,10 @@ fn emit_output(
     let content = rendered.map_err(|e| format!("failed to serialize report: {e}"))?;
     if let Some(p) = out_path {
         let path = Path::new(p);
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("failed to create parent directory for {p}: {e}"))?;
         }
@@ -805,18 +814,33 @@ mod cli_opt_tests {
     #[test]
     fn parse_opts_rejects_duplicates_and_invalid_values() {
         assert_eq!(
-            parse_opts(&args(&["--format", "json", "--format", "markdown"]), true, true, true)
-                .unwrap_err(),
+            parse_opts(
+                &args(&["--format", "json", "--format", "markdown"]),
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
             "duplicate option: --format"
         );
         assert_eq!(
-            parse_opts(&args(&["--out", "a.json", "--out", "b.json"]), true, true, true)
-                .unwrap_err(),
+            parse_opts(
+                &args(&["--out", "a.json", "--out", "b.json"]),
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
             "duplicate option: --out"
         );
         assert_eq!(
-            parse_opts(&args(&["--wasm", "a.wasm", "--wasm", "b.wasm"]), true, true, true)
-                .unwrap_err(),
+            parse_opts(
+                &args(&["--wasm", "a.wasm", "--wasm", "b.wasm"]),
+                true,
+                true,
+                true
+            )
+            .unwrap_err(),
             "duplicate option: --wasm"
         );
         assert_eq!(
@@ -830,13 +854,16 @@ mod cli_opt_tests {
 
     #[test]
     fn parse_opts_accepts_single_valid_option_occurrences() {
-        let opts = parse_opts(
-            &args(&["--format", "markdown", "--out", "report.json", "--wasm", "token.wasm", "--defective"]),
-            true,
-            true,
-            true,
-        )
-        .unwrap();
+        let argv = args(&[
+            "--format",
+            "markdown",
+            "--out",
+            "report.json",
+            "--wasm",
+            "token.wasm",
+            "--defective",
+        ]);
+        let opts = parse_opts(&argv, true, true, true).unwrap();
         assert_eq!(opts.format, "markdown");
         assert_eq!(opts.out_path, Some("report.json"));
         assert_eq!(opts.wasm_path, Some("token.wasm"));

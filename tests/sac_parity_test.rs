@@ -16,7 +16,17 @@ fn sac_parity_schema_is_valid_and_live_reports_have_required_fields() {
         assert!(json.get("custom_target").is_some());
         assert!(json.get("entries").is_some());
         for entry in json["entries"].as_array().unwrap() {
-            for field in ["scenario", "sac_outcome", "custom_outcome", "sac_succeeded", "custom_token_succeeded", "diverged", "expectation", "status", "detail"] {
+            for field in [
+                "scenario",
+                "sac_outcome",
+                "custom_outcome",
+                "sac_succeeded",
+                "custom_token_succeeded",
+                "diverged",
+                "expectation",
+                "status",
+                "detail",
+            ] {
                 assert!(entry.get(field).is_some(), "missing {field}");
             }
         }

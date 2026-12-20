@@ -108,6 +108,9 @@ fn run_state_machine_invariants(
     assert_invariants(expected_supply);
 }
 
+// Pre-existing helper not yet wired into a #[test]; kept for the boundary
+// coverage it encodes. Allow dead_code so clippy -D warnings passes.
+#[allow(dead_code)]
 fn run_burn_from_boundaries(
     env: &Env,
     token_id: &Address,
@@ -467,10 +470,5 @@ fn i128_max_boundaries_hold_on_reference_sep41_token() {
         Address::generate(&env),
     ];
     ReferenceSep41TokenClient::new(&env, &token_id).mint(&accounts[0], &i128::MAX);
-    run_i128_max_boundary_checks(
-        &env,
-        &token_id,
-        &accounts,
-        I128MaxTokenKind::Reference,
-    );
+    run_i128_max_boundary_checks(&env, &token_id, &accounts, I128MaxTokenKind::Reference);
 }

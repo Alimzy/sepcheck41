@@ -62,13 +62,13 @@ mod tests {
 
     #[test]
     fn format_scaled_preserves_sign_and_zero_decimal_formatting() {
-        let metadata = metadata(7);
+        let metadata = self::metadata(7);
         assert_eq!(metadata.format_scaled(15_000_000), "1.5000000");
         assert_eq!(metadata.format_scaled(0), "0.0000000");
         assert_eq!(metadata.format_scaled(-5), "-0.0000005");
         assert_eq!(metadata.format_scaled(-15_000_000), "-1.5000000");
 
-        let zero = metadata(0);
+        let zero = self::metadata(0);
         assert_eq!(zero.format_scaled(42), "42");
         assert_eq!(zero.format_scaled(-42), "-42");
         assert_eq!(zero.format_scaled(0), "0");

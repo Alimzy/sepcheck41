@@ -99,6 +99,13 @@ impl WasmInspectionReport {
         self.verdict == WasmVerificationVerdict::InterfaceValid
     }
 
+    pub fn failed_probes(&self) -> Vec<&LiveReadProbeResult> {
+        self.live_read_probes
+            .iter()
+            .filter(|probe| !probe.passed)
+            .collect()
+    }
+
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
@@ -624,9 +631,10 @@ mod tests {
 
     #[test]
     fn wasm_report_schema_is_valid_json_and_covers_required_fields() {
-        let schema: serde_json::Value =
-            serde_json::from_str(include_str!("../schemas/wasm-inspection-report.schema.json"))
-                .unwrap();
+        let schema: serde_json::Value = serde_json::from_str(include_str!(
+            "../schemas/wasm-inspection-report.schema.json"
+        ))
+        .unwrap();
         let required = schema["required"].as_array().unwrap();
         assert_eq!(required.len(), 20);
         let report = inspect_external_wasm_bytes("empty.wasm", &[]);
@@ -990,6 +998,36 @@ mod tests {
             classify_wasm_verdict(true, true, true, &[], &[], true, false, 4, 4),
             WasmVerificationVerdict::PartialVerification
         );
+    }
+
+    fn probe(name: &str, passed: bool) -> LiveReadProbeResult {
+        LiveReadProbeResult {
+            probe: name.into(),
+            passed,
+            detail: if passed { "ok".into() } else { "failed".into() },
+        }
+    }
+
+    #[test]
+    fn failed_probes_covers_empty_all_passing_and_partially_failing() {
+        let mut report = inspect_external_wasm_bytes("empty.wasm", &[]);
+        assert!(report.live_read_probes.is_empty());
+        assert!(report.failed_probes().is_empty());
+
+        report.live_read_probes = vec![probe("decimals", true), probe("name", true)];
+        assert!(report.failed_probes().is_empty());
+
+        report.live_read_probes = vec![
+            probe("decimals", true),
+            probe("balance", false),
+            probe("name", true),
+            probe("symbol", false),
+        ];
+        let failed = report.failed_probes();
+        assert_eq!(failed.len(), 2);
+        assert_eq!(failed[0].probe, "balance");
+        assert_eq!(failed[1].probe, "symbol");
+        assert!(failed.iter().all(|probe| !probe.passed));
     }
 
     #[test]
