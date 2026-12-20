@@ -532,6 +532,94 @@ mod tests {
     }
 
     #[test]
+    fn reset_allowance_zeroes_existing_allowance_when_authorized() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 500, 1500, true)
+            .expect("approve should succeed");
+
+        assert_eq!(
+            TokenRunner::reset_allowance(&mut state, "ALICE", "SPENDER", true),
+            Ok(())
+        );
+        assert_eq!(
+            state
+                .allowances
+                .get(&("ALICE".to_string(), "SPENDER".to_string())),
+            Some(&AllowanceEntry {
+                from: "ALICE".to_string(),
+                spender: "SPENDER".to_string(),
+                amount: 0,
+                expiration_ledger: 1500,
+            })
+        );
+    }
+
+    #[test]
+    fn reset_allowance_is_noop_without_existing_allowance() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+
+        assert_eq!(
+            TokenRunner::reset_allowance(&mut state, "ALICE", "SPENDER", true),
+            Ok(())
+        );
+        assert!(state.allowances.is_empty());
+    }
+
+    #[test]
+    fn reset_allowance_rejects_unauthorized_without_modifying_allowance() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 500, 1500, true)
+            .expect("approve should succeed");
+
+        assert_eq!(
+            TokenRunner::reset_allowance(&mut state, "ALICE", "SPENDER", false),
+            Err(TokenError::Unauthorized("ALICE".to_string()))
+        );
+        assert_eq!(
+            state
+                .allowances
+                .get(&("ALICE".to_string(), "SPENDER".to_string()))
+                .map(|entry| entry.amount),
+            Some(500)
+        );
+    }
+
+    #[test]
+    fn verify_allowance_invariants_accepts_zero_and_positive_allowances() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        assert_eq!(TokenRunner::verify_allowance_invariants(&state), Ok(()));
+
+        TokenRunner::approve(&mut state, "ALICE", "SPENDER", 0, 1500, true)
+            .expect("zero approve should succeed");
+        TokenRunner::approve(&mut state, "BOB", "SPENDER", 250, 1500, true)
+            .expect("positive approve should succeed");
+        assert_eq!(TokenRunner::verify_allowance_invariants(&state), Ok(()));
+    }
+
+    #[test]
+    fn verify_allowance_invariants_rejects_negative_allowance() {
+        let mut state = MockTokenState::new("Native Token", "NTK", 7);
+        state.allowances.insert(
+            ("ALICE".to_string(), "SPENDER".to_string()),
+            AllowanceEntry {
+                from: "ALICE".to_string(),
+                spender: "SPENDER".to_string(),
+                amount: -1,
+                expiration_ledger: 1500,
+            },
+        );
+
+        assert_eq!(
+            TokenRunner::verify_allowance_invariants(&state),
+            Err(TokenError::NegativeAllowance {
+                from: "ALICE".to_string(),
+                spender: "SPENDER".to_string(),
+                amount: -1,
+            })
+        );
+    }
+
+    #[test]
     fn verify_supply_invariants_agrees_with_verify_supply_invariant() {
         let mut state = MockTokenState::new("Native Token", "NTK", 7);
         state.mint("ALICE", 600);
