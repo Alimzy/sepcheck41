@@ -73,6 +73,23 @@ mod tests {
         assert_eq!(zero.format_scaled(-42), "-42");
         assert_eq!(zero.format_scaled(0), "0");
     }
+
+    #[test]
+    fn validate_symbol_format_boundary_and_character_rules() {
+        for valid in ["A", "ABCDEFGHIJKL", "USD2", "A_B_1"] {
+            assert!(
+                TokenMetadata::validate_symbol_format(valid).is_ok(),
+                "expected valid symbol: {valid}"
+            );
+        }
+
+        for invalid in ["", "ABCDEFGHIJKLM", "USD C", "USD-C", "EUR€"] {
+            assert!(
+                TokenMetadata::validate_symbol_format(invalid).is_err(),
+                "expected invalid symbol: {invalid}"
+            );
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
