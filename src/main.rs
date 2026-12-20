@@ -41,9 +41,9 @@ Commands:
       ReferenceSep41Token, and negative-control MissingAuthToken
   compare [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Compare conforming ReferenceSep41Token vs isolated-defect DefectiveSep41Token
-  parity [--defective] [--format json|markdown] [--out <file>] [--quiet|-q]
+  parity [--defective] [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Run dual-execution SAC v2 vs custom SEP-41 parity matrix and assert expected outcomes
-  wasm <file.wasm> [--format json|markdown] [--out <file>] [--quiet|-q]
+  wasm <file.wasm> [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
       Inspect an external .wasm binary for SEP-41 contractspecv0 signatures, exports,
       Soroban host registration, and 5 live read-only probes
 
@@ -78,12 +78,12 @@ Exit codes: 0 = authorization enforcement verified, 1 = verification failed, 2 =
 Compare conforming ReferenceSep41Token with isolated-defect DefectiveSep41Token.
 
 Exit codes: 0 = expected divergence proven, 1 = unexpected result, 2 = invalid arguments or I/O error.",
-        "parity" => "Usage: sepcheck41 parity [--defective] [--format json|markdown] [--out <file>] [--quiet|-q]
+        "parity" => "Usage: sepcheck41 parity [--defective] [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
 
 Run the dual-execution SAC v2 vs custom SEP-41 parity matrix and assert expected outcomes.
 
 Exit codes: 0 = all assertions passed, 1 = unexpected divergence, 2 = invalid arguments or I/O error.",
-        "wasm" => "Usage: sepcheck41 wasm <file.wasm> [--format json|markdown] [--out <file>] [--quiet|-q]
+        "wasm" => "Usage: sepcheck41 wasm <file.wasm> [--format json|markdown|sarif] [--out <file>] [--quiet|-q]
 
 Inspect an external .wasm binary for SEP-41 contractspecv0 signatures, exports,
 Soroban host registration, and live read-only probes.
@@ -653,7 +653,7 @@ fn main() -> ExitCode {
             }
         }
         "parity" => {
-            let opts = match parse_opts(&args[1..], false, true, false) {
+            let opts = match parse_opts(&args[1..], true, true, false) {
                 Ok(o) => o,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -665,10 +665,10 @@ fn main() -> ExitCode {
             } else {
                 SacParityRunner::run_real_sac_parity_matrix()
             };
-            let rendered = if opts.format == "markdown" {
-                Ok(matrix.to_markdown())
-            } else {
-                matrix.to_json()
+            let rendered = match opts.format {
+                "markdown" => Ok(matrix.to_markdown()),
+                "sarif" => matrix.to_sarif(),
+                _ => matrix.to_json(),
             };
             if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                 eprintln!("error: {e}");
@@ -686,7 +686,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             let wasm_path = Path::new(&args[1]);
-            let opts = match parse_opts(&args[2..], false, false, false) {
+            let opts = match parse_opts(&args[2..], true, false, false) {
                 Ok(o) => o,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -695,10 +695,10 @@ fn main() -> ExitCode {
             };
             match inspect_external_wasm_file(wasm_path) {
                 Ok(report) => {
-                    let rendered = if opts.format == "markdown" {
-                        Ok(report.to_markdown())
-                    } else {
-                        report.to_json()
+                    let rendered = match opts.format {
+                        "markdown" => Ok(report.to_markdown()),
+                        "sarif" => report.to_sarif(),
+                        _ => report.to_json(),
                     };
                     if let Err(e) = emit_output(rendered, opts.out_path, opts.quiet) {
                         eprintln!("error: {e}");

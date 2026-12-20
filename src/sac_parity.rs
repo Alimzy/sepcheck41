@@ -179,6 +179,32 @@ impl SacParityMatrix {
         serde_json::to_string_pretty(self)
     }
 
+    /// Export unexpected parity outcomes as SARIF 2.1.0 findings.
+    pub fn to_sarif(&self) -> Result<String, serde_json::Error> {
+        let mut rules = std::collections::BTreeMap::new();
+        for entry in &self.entries {
+            let id = format!("SEP41-PARITY-{}", entry.scenario);
+            rules.entry(id.clone()).or_insert_with(|| {
+                serde_json::json!({
+                    "id": id,
+                    "shortDescription": { "text": format!("SAC parity: {}", entry.scenario) }
+                })
+            });
+        }
+        let results = self
+            .unexpected_failures()
+            .iter()
+            .map(|entry| {
+                serde_json::json!({
+                    "ruleId": format!("SEP41-PARITY-{}", entry.scenario),
+                    "level": "error",
+                    "message": { "text": format!("{} [{:?}]: {}", self.custom_target, entry.status, entry.detail) }
+                })
+            })
+            .collect();
+        crate::sarif::render(rules.into_values().collect(), results)
+    }
+
     pub fn to_markdown(&self) -> String {
         let verdict = if self.all_assertions_passed() {
             "PASS"

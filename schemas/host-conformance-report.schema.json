@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostConformanceReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["target_name", "suite_kind", "verdict", "checks", "emitted_host_events"],
+  "properties": {
+    "target_name": { "type": "string" },
+    "suite_kind": { "type": "string" },
+    "verdict": { "$ref": "#/$defs/OverallVerdict" },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/HostCheckOutcome" } },
+    "emitted_host_events": { "type": "integer", "minimum": 0 }
+  },
+  "$defs": {
+    "HostCheckOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "spec_ref", "status", "passed", "detail"],
+      "properties": {
+        "requirement_id": { "type": "string" },
+        "spec_ref": { "type": "string" },
+        "status": { "$ref": "#/$defs/CheckStatus" },
+        "passed": { "type": "boolean" },
+        "detail": { "type": "string" }
+      }
+    },
+    "CheckStatus": {
+      "enum": ["PASS", "FAIL", "UNSUPPORTED", "INCONCLUSIVE", "EXECUTION_ERROR"]
+    },
+    "OverallVerdict": {
+      "enum": ["BEHAVIOR_PASS", "BEHAVIOR_FAIL", "PARTIAL_VERIFICATION", "INCONCLUSIVE", "EXECUTION_ERROR"]
+    }
+  }
+}

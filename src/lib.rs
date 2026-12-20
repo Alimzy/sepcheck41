@@ -3,6 +3,7 @@ pub mod fixture_tokens;
 pub mod host_runner;
 pub mod reporter;
 pub mod sac_parity;
+mod sarif;
 pub mod sep41_events;
 pub mod token_runner;
 pub mod types;
